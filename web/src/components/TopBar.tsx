@@ -26,9 +26,10 @@ interface Props {
   onToggleSidebar(): void;
   historyOpen: boolean;
   onToggleHistory(): void;
+  onExport(): void;
 }
 
-const ENGINES: Record<Compiler, string> = {
+export const ENGINES: Record<Compiler, string> = {
   pdflatex: 'pdfLaTeX',
   latex: 'LaTeX',
   xelatex: 'XeLaTeX',
@@ -98,6 +99,7 @@ export function TopBar(props: Props) {
       </select>
 
       <button aria-pressed={props.historyOpen} onClick={props.onToggleHistory}>History</button>
+      <button onClick={props.onExport} title="Download a ZIP for Overleaf">Export</button>
 
       <details className="settings">
         <summary className="button">

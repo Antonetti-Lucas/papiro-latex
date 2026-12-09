@@ -15,6 +15,7 @@ interface Props {
   /** Runs an action that rewrites files, then reloads what is on screen. */
   onRestore(action: () => Promise<{ before: string; changed: boolean }>): Promise<{ before: string; changed: boolean }>;
   onShowAll(): void;
+  onExport(commit: string, when: string): void;
   onClose(): void;
 }
 
@@ -274,6 +275,9 @@ export function HistoryPanel(props: Props) {
                     Restore this file
                   </button>
                   <button disabled={busy} onClick={() => restore()}>Restore whole project</button>
+                  <button onClick={() => props.onExport(snapshot.hash, `${day(snapshot.time)} ${time(snapshot.time)}`)}>
+                    Download as Overleaf ZIP
+                  </button>
                 </div>
                 <div className="muted">
                   {compare === 'previous'

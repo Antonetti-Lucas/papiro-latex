@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { api } from './api';
+import { useEffect, useRef, useState } from 'react';
+import { api, ApiError } from './api';
+import { useDialog } from './components/Dialog';
 import { useStored } from './useStored';
 import { Workspace } from './Workspace';
 
@@ -19,6 +20,36 @@ function ProjectList({ theme }: { theme: Theme }) {
   const [projects, setProjects] = useState<{ id: string }[] | null>(null);
   const [name, setName] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const [ask, dialog] = useDialog();
+
+  const importZip = async (file: File) => {
+    setError(null);
+    let question = 'Name for the imported project';
+    let chosen = file.name.replace(/\.zip$/i, '');
+    for (;;) {
+      const answer = await ask.prompt(question, chosen);
+      if (!answer) return;
+      chosen = answer;
+      setImporting(true);
+      try {
+        const { id, skipped } = await api.importZip(chosen, file);
+        if (skipped.length) {
+          const names = skipped.slice(0, 8).join(', ') + (skipped.length > 8 ? ` and ${skipped.length - 8} more` : '');
+          await ask.confirm(`Imported, but Windows cannot store these files: ${names}`, 'Open project', 'Close');
+        }
+        openProject(id);
+        return;
+      } catch (failure) {
+        // A taken name is the one problem another name solves.
+        if (!(failure instanceof ApiError) || failure.status !== 409) return setError((failure as Error).message);
+        question = `${failure.message}. Choose another name`;
+      } finally {
+        setImporting(false);
+      }
+    }
+  };
 
   useEffect(() => {
     api.projects().then(setProjects).catch((failure) => setError(failure.message));
@@ -36,6 +67,21 @@ function ProjectList({ theme }: { theme: Theme }) {
         >
           <input placeholder="New project name" value={name} onChange={(e) => setName(e.target.value)} />
           <button className="primary" disabled={!name.trim()}>Create</button>
+          <button type="button" disabled={importing} onClick={() => picker.current?.click()}>
+            {importing ? 'Importing…' : 'Import ZIP'}
+          </button>
+          <input
+            ref={picker}
+            type="file"
+            accept=".zip"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              // So picking the same file again still counts.
+              event.target.value = '';
+              if (file) void importZip(file);
+            }}
+          />
         </form>
         {error && <p className="banner">{error}</p>}
         <ul>
@@ -50,6 +96,7 @@ function ProjectList({ theme }: { theme: Theme }) {
           <input type="checkbox" checked={theme.dark} onChange={(e) => theme.setDark(e.target.checked)} />
           Dark mode
         </label>
+        {dialog}
       </main>
     </div>
   );

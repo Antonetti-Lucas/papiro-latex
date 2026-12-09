@@ -26,18 +26,37 @@ const EXTENSIONS: Record<string, string[]> = {
 
 const stripComment = (line: string) => line.replace(/(^|[^\\])((?:\\\\)*)%.*$/, '$1$2');
 
+/** A set of project files: the folder on disk, or a history snapshot. */
+export interface Source {
+  files: { path: string; size: number }[];
+  read(file: string): Promise<Buffer>;
+}
+
+export async function directorySource(dir: string): Promise<Source> {
+  const files = await Promise.all(
+    flattenFiles(await fileTree(dir)).map(async (file) => ({
+      path: file,
+      size: (await fs.stat(path.join(dir, file))).size,
+    })),
+  );
+  return { files, read: (file) => fs.readFile(path.join(dir, file)) };
+}
+
 export async function checkParity(dir: string, mainDocument: string): Promise<LogError[]> {
-  const files = flattenFiles(await fileTree(dir));
+  return checkSources(await directorySource(dir), mainDocument);
+}
+
+export async function checkSources(source: Source, mainDocument: string): Promise<LogError[]> {
+  const files = source.files.map((f) => f.path);
   const exact = new Set(files);
   const byLower = new Map(files.map((f) => [f.toLowerCase(), f]));
   const mainDir = path.posix.dirname(mainDocument);
   const issues: LogError[] = [];
 
   const sources: { file: string; lines: string[] }[] = [];
-  for (const file of files.filter((f) => SOURCE.test(f))) {
-    const abs = path.join(dir, file);
-    if ((await fs.stat(abs)).size > MAX_BYTES) continue;
-    const bytes = await fs.readFile(abs);
+  for (const { path: file, size } of source.files) {
+    if (!SOURCE.test(file) || size > MAX_BYTES) continue;
+    const bytes = await source.read(file);
     let text: string;
     try {
       text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);

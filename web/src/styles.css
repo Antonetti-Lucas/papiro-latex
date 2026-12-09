@@ -51,7 +51,7 @@ button, .button, select, input:not([type='checkbox']) {
 }
 button, .button, select { cursor: pointer; text-decoration: none; }
 button:disabled { cursor: default; opacity: 0.5; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary, .button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button[aria-pressed='true'] { background: var(--canvas); }
 label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 
@@ -284,8 +284,8 @@ label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .project-page { min-height: 100%; overflow: auto; }
 :root[data-theme='dark'] .project-page { background: var(--panel); }
 .project-list { max-width: 520px; margin: 0 auto; padding: 48px 16px; }
-.project-list form { display: flex; gap: 8px; margin-bottom: 16px; }
-.project-list form input { flex: 1; }
+.project-list > form { display: flex; gap: 8px; margin-bottom: 16px; }
+.project-list > form input { flex: 1; }
 .project-list li button { width: 100%; margin-bottom: 6px; padding: 8px 12px; text-align: left; }
 
 dialog {
@@ -297,3 +297,11 @@ dialog {
 }
 dialog input { width: 100%; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+.export-dialog { width: min(560px, 92vw); }
+.export-dialog h2 { margin: 0; font-size: 1.15em; }
+.export-warnings { max-height: 35vh; overflow: auto; }
+.export-warnings li { margin-bottom: 4px; overflow-wrap: anywhere; }
+.export-dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 0; }
+.export-dialog dt { color: var(--muted); }
+.export-dialog dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }

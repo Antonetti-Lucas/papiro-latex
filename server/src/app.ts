@@ -5,10 +5,12 @@ import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
 import Fastify from 'fastify';
 import { CompileManager, type CompileEvent, type CompileOptions } from './compile';
+import { directorySource, type Source } from './parity';
 import { HttpError, resolveUserPath } from './paths';
-import { createProject, fileTree, listProjects, projectDir, readConfig, updateConfig } from './projects';
+import { createProject, fileTree, listProjects, projectDir, readConfig, updateConfig, type ProjectConfig } from './projects';
 import { SessionManager } from './sessions';
 import type { TexInstall } from './tex';
+import { buildZip, importProject, isSource, planExport } from './zip';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
 const UPLOAD_TYPES = /(\.(png|jpe?g|gif|pdf|eps|svg|bib|bst|tex|sty|cls|txt|csv|tsv|dat|otf|ttf)|^\.?latexmkrc)$/i;
@@ -129,6 +131,15 @@ export async function buildApp({ workspace, template, tex, origins, webRoot, idl
     const id = await createProject(workspace, request.body?.name, template, tex.year);
     await history.baseline(id);
     return reply.code(201).send({ id });
+  });
+
+  app.post<{ Querystring: { name?: string } }>('/api/projects/import', async (request, reply) => {
+    const file = await request.file();
+    if (!file) throw new HttpError(400, 'No file');
+    const name = request.query.name ?? path.basename(file.filename).replace(/\.zip$/i, '');
+    const { id, files, skipped } = await importProject(workspace, name, await file.toBuffer(), tex.year);
+    await history.imported(id, files.filter(isSource));
+    return reply.code(201).send({ id, skipped });
   });
 
   app.get<IdParams>('/api/projects/:id', async (request) => {
@@ -261,6 +272,47 @@ export async function buildApp({ workspace, template, tex, origins, webRoot, idl
       return result;
     },
   );
+
+  /** Hands over the current files, or those of a snapshot, for exporting. */
+  const exporting = async <T>(
+    id: string,
+    commit: string | undefined,
+    task: (source: Source, config: ProjectConfig, time: number | null) => Promise<T>,
+  ): Promise<T> => {
+    const dir = await dirOf(id);
+    // History does not hold settings, so snapshots use today's.
+    const config = await readConfig(dir, tex.year);
+    if (commit === undefined) return task(await directorySource(dir), config, null);
+    return history.use(id, async (repo) => {
+      const { time, files } = await repo.files(commit);
+      return task({ files, read: (file) => repo.blob(commit, file) }, config, time);
+    });
+  };
+
+  type ExportQuery = IdParams & { Querystring: { commit?: string } };
+
+  // What the user should know before uploading to Overleaf.
+  app.get<ExportQuery>('/api/projects/:id/export', async (request) => {
+    const { id } = request.params;
+    return exporting(id, request.query.commit, async (source, config) => {
+      const { entries, mainDocument, warnings } = await planExport(source, config.mainDocument);
+      return { files: entries.length, mainDocument, warnings, hasPdf: compiler.hasPdf(await dirOf(id)) };
+    });
+  });
+
+  app.get<ExportQuery>('/api/projects/:id/export.zip', async (request, reply) => {
+    const { id } = request.params;
+    const { zip, time } = await exporting(id, request.query.commit, async (source, config, time) => ({
+      zip: await buildZip(source, await planExport(source, config.mainDocument)),
+      time,
+    }));
+    const stamp = time === null ? '' : `-${new Date(time).toLocaleString('sv-SE').slice(0, 16).replace(' ', '-').replace(':', '')}`;
+    return reply
+      .type('application/zip')
+      .header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(`${id}${stamp}.zip`)}`)
+      .header('Cache-Control', 'no-store')
+      .send(zip);
+  });
 
   const changeLabels = async <T>(id: string, change: Parameters<typeof history.use<T>>[1]) => {
     await dirOf(id);

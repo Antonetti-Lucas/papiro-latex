@@ -53,6 +53,10 @@ export class SessionManager {
     await this.quietly(id, this.use(id, (repo) => this.ensureStart(id, repo)));
   }
 
+  async imported(id: string, sources: string[]): Promise<void> {
+    await this.quietly(id, this.use(id, (repo) => repo.saveImport(sources)));
+  }
+
   async open(id: string, viewer: object): Promise<void> {
     const session = this.session(id);
     session.viewers.add(viewer);

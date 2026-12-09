@@ -185,6 +185,30 @@ export class Repo {
     return this.git.binaryCatFile(['blob', `${commit}:${rel}`]);
   }
 
+  /** The files a snapshot holds, and when it was taken. */
+  async files(commit: string) {
+    const time = await this.assertCommit(commit);
+    const listed = await this.run('ls-tree', '-r', '-z', '-l', commit);
+    const files = listed.split('\0').flatMap((line) => {
+      // Regular files only: "<mode> blob <hash> <size>\t<path>"
+      const match = /^100\d{3} blob [0-9a-f]+ +(\d+)\t([\s\S]+)$/.exec(line);
+      return match ? [{ path: match[2]!, size: Number(match[1]) }] : [];
+    });
+    return { time, files };
+  }
+
+  /** The bytes of a path that files() listed. */
+  blob(commit: string, file: string): Promise<Buffer> {
+    return this.git.binaryCatFile(['blob', `${commit}:${file}`]);
+  }
+
+  /** An imported project's first snapshot; its .gitignore cannot hide sources. */
+  async saveImport(sources: string[]): Promise<void> {
+    await this.run('add', '--all');
+    for (const group of chunks(sources)) await this.run('--literal-pathspecs', 'add', '--force', '--', ...group);
+    await this.commitStaged(() => 'Imported from ZIP');
+  }
+
   /** Puts every file back as it was in a snapshot. */
   async restoreProject(commit: string) {
     const time = await this.assertCommit(commit);

@@ -41,7 +41,8 @@ export async function listProjects(workspace: string) {
   return projects.sort((a, b) => a.id.localeCompare(b.id));
 }
 
-export async function createProject(workspace: string, name: unknown, template: string, texYear: string) {
+/** Makes the empty folder for a new project. */
+export async function newProjectDir(workspace: string, name: unknown) {
   const id = typeof name === 'string' ? name.trim() : '';
   validateName(id);
   if (id.startsWith('.')) throw new HttpError(400, 'Project names cannot start with a dot');
@@ -52,6 +53,11 @@ export async function createProject(workspace: string, name: unknown, template: 
     if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, 'A project with that name exists');
     throw error;
   }
+  return { id, abs };
+}
+
+export async function createProject(workspace: string, name: unknown, template: string, texYear: string) {
+  const { id, abs } = await newProjectDir(workspace, name);
   await fs.cp(template, abs, { recursive: true });
   // Written here by the user, so shell escape is allowed from the start.
   await writeConfig(abs, { compiler: 'pdflatex', mainDocument: 'main.tex', texliveVersion: texYear, trusted: true });
@@ -78,16 +84,24 @@ export function flattenFiles(nodes: TreeNode[]): string[] {
   return nodes.flatMap((n) => (n.type === 'dir' ? flattenFiles(n.children ?? []) : [n.path]));
 }
 
-export async function detectMainDocument(dir: string): Promise<string> {
-  const texFiles = flattenFiles(await fileTree(dir))
+export async function pickMainDocument(files: string[], read: (file: string) => Promise<Buffer>): Promise<string> {
+  const texFiles = files
     .filter((f) => f.toLowerCase().endsWith('.tex'))
     // Root files first, with main.tex ahead of the rest.
     .sort((a, b) => a.split('/').length - b.split('/').length || Number(b === 'main.tex') - Number(a === 'main.tex'));
+  // A figure or a single chapter can have its own \documentclass.
+  let part: string | undefined;
   for (const file of texFiles) {
-    const text = await fs.readFile(path.join(dir, file), 'utf8');
-    if (/^[^%\n]*\\documentclass/m.test(text)) return file;
+    const text = (await read(file)).toString('utf8');
+    if (!/^[^%\n]*\\documentclass/m.test(text)) continue;
+    if (!/^[^%\n]*\\documentclass\s*(\[[^\]]*\]\s*)?\{(standalone|subfiles)\}/m.test(text)) return file;
+    part ??= file;
   }
-  return texFiles[0] ?? 'main.tex';
+  return part ?? texFiles[0] ?? 'main.tex';
+}
+
+export async function detectMainDocument(dir: string): Promise<string> {
+  return pickMainDocument(flattenFiles(await fileTree(dir)), (file) => fs.readFile(path.join(dir, file)));
 }
 
 export async function readConfig(dir: string, texYear: string): Promise<ProjectConfig> {

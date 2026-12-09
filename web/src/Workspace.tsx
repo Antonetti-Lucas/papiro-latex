@@ -4,6 +4,7 @@ import { api, ApiError, flattenFiles, type ProjectConfig, type ProjectInfo, type
 import type { Theme } from './App';
 import { CodeEditor, type EditorHandle } from './components/CodeEditor';
 import { useDialog } from './components/Dialog';
+import { ExportDialog } from './components/ExportDialog';
 import { HistoryPanel } from './components/HistoryPanel';
 import { PdfPane } from './components/PdfPane';
 import { ProblemsPanel } from './components/ProblemsPanel';
@@ -32,6 +33,8 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
   });
   /** Open history view; `file` narrows it to one file. */
   const [history, setHistory] = useState<{ file: string | null } | null>(null);
+  /** Open export dialog; `snapshot` exports that version instead of the current files. */
+  const [exporting, setExporting] = useState<{ snapshot?: { commit: string; when: string } } | null>(null);
   const editor = useRef<EditorHandle>(null);
   const autoTimer = useRef<number | undefined>(undefined);
   const settingsRef = useRef(settings);
@@ -217,6 +220,7 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
         onToggleSidebar={() => setSidebar((open) => !open)}
         historyOpen={history !== null}
         onToggleHistory={() => setHistory((open) => (open ? null : { file: null }))}
+        onExport={() => setExporting({})}
       />
       {!project.texAvailable && <div className="banner">latexmk was not found. Install TeX Live and restart the server.</div>}
       <div className="workspace-body">
@@ -272,6 +276,7 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
                   flush={async () => editor.current?.flush()}
                   onRestore={restore}
                   onShowAll={() => setHistory({ file: null })}
+                  onExport={(commit, when) => setExporting({ snapshot: { commit, when } })}
                   onClose={() => setHistory(null)}
                 />
               )}
@@ -279,6 +284,15 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
           </Panel>
         </Group>
       </div>
+      {exporting && (
+        <ExportDialog
+          projectId={projectId}
+          config={project.config}
+          snapshot={exporting.snapshot}
+          flush={async () => editor.current?.flush()}
+          onClose={() => setExporting(null)}
+        />
+      )}
       {dialog}
     </div>
   );

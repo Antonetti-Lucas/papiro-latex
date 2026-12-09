@@ -58,6 +58,13 @@ export interface Snapshot {
   labels: Label[];
 }
 
+export interface ExportReport {
+  files: number;
+  mainDocument: string;
+  warnings: Problem[];
+  hasPdf: boolean;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -82,6 +89,14 @@ const query = (params: Record<string, string>) => new URLSearchParams(params).to
 export const api = {
   projects: () => request<{ id: string; modifiedAt: number }[]>('/api/projects'),
   createProject: (name: string) => request<{ id: string }>('/api/projects', 'POST', { name }),
+  importZip: (name: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<{ id: string; skipped: string[] }>(`/api/projects/import?${query({ name })}`, 'POST', form);
+  },
+  exportReport: (id: string, commit?: string) =>
+    request<ExportReport>(`${base(id)}/export${commit ? `?${query({ commit })}` : ''}`),
+  exportUrl: (id: string, commit?: string) => `${base(id)}/export.zip${commit ? `?${query({ commit })}` : ''}`,
   project: (id: string) => request<ProjectInfo>(base(id)),
   configure: (id: string, patch: Partial<ProjectConfig>) => request<ProjectConfig>(base(id), 'PATCH', patch),
   tree: (id: string) => request<TreeNode[]>(`${base(id)}/tree`),

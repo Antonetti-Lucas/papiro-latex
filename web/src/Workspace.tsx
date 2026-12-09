@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import { api, ApiError, flattenFiles, type ProjectConfig, type ProjectInfo, type TreeNode } from './api';
+import type { Theme } from './App';
 import { CodeEditor, type EditorHandle } from './components/CodeEditor';
 import { useDialog } from './components/Dialog';
 import { PdfPane } from './components/PdfPane';
@@ -13,7 +14,7 @@ import { useStored } from './useStored';
 /** Extra quiet time after an autosave before auto-compiling. */
 const AUTO_COMPILE_MS = 800;
 
-export function Workspace({ projectId }: { projectId: string }) {
+export function Workspace({ projectId, theme }: { projectId: string; theme: Theme }) {
   const [project, setProject] = useState<ProjectInfo | null>(null);
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [active, setActive] = useState<string | null>(null);
@@ -187,6 +188,7 @@ export function Workspace({ projectId }: { projectId: string }) {
         compile={compileState}
         settings={settings}
         saveError={saveError}
+        theme={theme}
         onSettings={setSettings}
         onConfigure={configure}
         onCompile={compile}

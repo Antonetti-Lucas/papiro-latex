@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Compiler, ProjectConfig, ProjectInfo } from '../api';
+import type { Theme } from '../App';
 import type { CompileState } from '../useCompile';
 
 export interface Settings {
@@ -15,6 +16,7 @@ interface Props {
   compile: CompileState;
   settings: Settings;
   saveError: string | null;
+  theme: Theme;
   onSettings(settings: Settings): void;
   onConfigure(patch: Partial<ProjectConfig>): void;
   onCompile(): void;
@@ -98,6 +100,10 @@ export function TopBar(props: Props) {
           Settings{config.texliveVersion !== texYear || config.trusted === false ? ' ⚠' : ''}
         </summary>
         <div className="settings-panel">
+          <label>
+            <input type="checkbox" checked={props.theme.dark} onChange={(e) => props.theme.setDark(e.target.checked)} />
+            Dark mode
+          </label>
           <label>
             <input
               type="checkbox"

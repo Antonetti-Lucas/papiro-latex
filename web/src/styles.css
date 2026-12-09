@@ -5,12 +5,31 @@
   --text: #1f2328;
   --muted: #667085;
   --accent: #1a7f4b;
+  --success: #1a7f4b;
   --error: #c4291c;
   --warning: #9a6700;
   --canvas: #e6e8eb;
   font: 13px/1.4 system-ui, 'Segoe UI', sans-serif;
   color: var(--text);
   background: var(--bg);
+}
+
+/*
+ * Dark mode recolours only the surrounding interface, as Overleaf does:
+ * the code editor and the PDF keep the light colours above.
+ */
+:root[data-theme='dark'] :is(.topbar, .sidebar, .pdf-toolbar, .problems, .divider, .project-page, dialog) {
+  color-scheme: dark;
+  --bg: #2f3a4c;
+  --panel: #1b222c;
+  --border: #495365;
+  --text: #e7e9ee;
+  --muted: #afb5c0;
+  --success: #6fd89b;
+  --error: #ff9a91;
+  --warning: #f0c04a;
+  --canvas: #3d4a61;
+  color: var(--text);
 }
 
 * { box-sizing: border-box; }
@@ -38,7 +57,7 @@ label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .error-count { color: var(--error); font-weight: 600; }
 .warning-count { color: var(--warning); }
 .placeholder { margin: auto; padding: 24px; color: var(--muted); text-align: center; }
-.banner { padding: 6px 12px; background: #fff4d6; border-bottom: 1px solid var(--border); }
+.banner { padding: 6px 12px; color: #1f2328; background: #fff4d6; border-bottom: 1px solid var(--border); }
 
 .workspace { display: flex; flex-direction: column; height: 100%; }
 .topbar {
@@ -53,7 +72,7 @@ label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .topbar select { max-width: 160px; }
 .project-name { max-width: 200px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status { color: var(--muted); }
-.status.success { color: var(--accent); }
+.status.success { color: var(--success); }
 .status.failed, .status.timeout { color: var(--error); }
 
 .settings { position: relative; }
@@ -104,7 +123,7 @@ label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
   white-space: nowrap;
 }
 .tree-icon { display: inline-block; width: 14px; color: var(--muted); }
-.main-mark { margin-left: 6px; font-size: 10px; color: var(--accent); }
+.main-mark { margin-left: 6px; font-size: 10px; color: var(--success); }
 .tree-actions { display: none; }
 .tree-actions button { padding: 0 3px; }
 .tree-row:hover .tree-actions, .tree-row:focus-within .tree-actions { display: flex; }
@@ -162,11 +181,19 @@ label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 }
 .pdf-page canvas { display: block; width: 100%; height: 100%; }
 
-.project-list { max-width: 520px; margin: 48px auto; padding: 0 16px; }
+.project-page { min-height: 100%; overflow: auto; }
+:root[data-theme='dark'] .project-page { background: var(--panel); }
+.project-list { max-width: 520px; margin: 0 auto; padding: 48px 16px; }
 .project-list form { display: flex; gap: 8px; margin-bottom: 16px; }
-.project-list input { flex: 1; }
+.project-list form input { flex: 1; }
 .project-list li button { width: 100%; margin-bottom: 6px; padding: 8px 12px; text-align: left; }
 
-dialog { width: min(420px, 90vw); border: 1px solid var(--border); border-radius: 8px; }
+dialog {
+  width: min(420px, 90vw);
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
 dialog input { width: 100%; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }

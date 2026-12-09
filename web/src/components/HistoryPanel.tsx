@@ -276,7 +276,7 @@ export function HistoryPanel(props: Props) {
                   </button>
                   <button disabled={busy} onClick={() => restore()}>Restore whole project</button>
                   <button onClick={() => props.onExport(snapshot.hash, `${day(snapshot.time)} ${time(snapshot.time)}`)}>
-                    Download as Overleaf ZIP
+                    Download this snapshot as ZIP
                   </button>
                 </div>
                 <div className="muted">

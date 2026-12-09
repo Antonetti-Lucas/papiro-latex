@@ -9,7 +9,7 @@ import { fromBufferPromise } from 'yauzl';
 import { buildApp } from '../src/app';
 import { pickMainDocument } from '../src/projects';
 import { detectTex } from '../src/tex';
-import { isSource, zipEntryPath } from '../src/zip';
+import { isSource, planExport, zipEntryPath } from '../src/zip';
 
 // Several git processes per step, which are slow to start on Windows.
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
@@ -272,4 +272,31 @@ describe('round trip', () => {
     expect(original).toBeGreaterThan(0);
     expect(await pages('copy')).toBe(original);
   }, 180_000);
+});
+
+describe('50 MB limit', () => {
+  const MB = 1024 * 1024;
+  const plan = (sizes: Record<string, number>) =>
+    planExport(
+      {
+        files: Object.entries(sizes).map(([name, size]) => ({ path: name, size })),
+        read: async (name) => Buffer.from(name === 'main.tex' ? '\\documentclass{article}' : ''),
+      },
+      'main.tex',
+    ).then((p) => p.warnings.map((w) => `${w.file}: ${w.message}`));
+
+  it('names a file over 50 MB', async () => {
+    expect(await plan({ 'main.tex': 100, 'video.mp4': 51 * MB })).toEqual([
+      "video.mp4: 51 MB, over Overleaf's 50 MB upload limit",
+    ]);
+  });
+
+  it('allows a file of exactly 50 MB', async () => {
+    expect(await plan({ 'main.tex': 100, 'data.csv': 50 * MB - 100 })).toEqual([]);
+  });
+
+  it('warns when many files add up past 50 MB', async () => {
+    const warnings = await plan({ 'main.tex': 100, 'a.png': 30 * MB, 'b.png': 30 * MB });
+    expect(warnings).toEqual([expect.stringContaining('add up to 61 MB')]);
+  });
 });

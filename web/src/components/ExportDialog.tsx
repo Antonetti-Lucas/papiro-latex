@@ -16,6 +16,7 @@ interface Props {
 export function ExportDialog({ projectId, config, snapshot, flush, onClose }: Props) {
   const [report, setReport] = useState<ExportReport | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [downloaded, setDownloaded] = useState(false);
   const ref = useRef<HTMLDialogElement>(null);
   const commit = snapshot?.commit;
 
@@ -24,6 +25,7 @@ export function ExportDialog({ projectId, config, snapshot, flush, onClose }: Pr
     let stale = false;
     setReport(null);
     setError(null);
+    setDownloaded(false);
     flush()
       .then(() => api.exportReport(projectId, commit))
       .then((result) => !stale && setReport(result))
@@ -55,6 +57,11 @@ export function ExportDialog({ projectId, config, snapshot, flush, onClose }: Pr
               </ul>
             </>
           )}
+          {downloaded && (
+            <p className="banner">
+              ZIP downloaded. After uploading it, set these three in Overleaf’s Menu so it compiles the same way.
+            </p>
+          )}
           <p>
             In Overleaf, choose <em>New Project → Upload Project</em>, then set these in its Menu. The ZIP cannot carry
             them{snapshot ? ' (these are the current settings)' : ''}:
@@ -72,7 +79,11 @@ export function ExportDialog({ projectId, config, snapshot, flush, onClose }: Pr
       <div className="dialog-actions">
         <button onClick={onClose}>Close</button>
         {report?.hasPdf && !snapshot && <a className="button" href={api.downloadUrl(projectId)} download>Download PDF</a>}
-        {report && <a className="button primary" href={api.exportUrl(projectId, commit)} download>Download ZIP</a>}
+        {report && (
+          <a className="button primary" href={api.exportUrl(projectId, commit)} download onClick={() => setDownloaded(true)}>
+            Download ZIP
+          </a>
+        )}
       </div>
     </dialog>
   );

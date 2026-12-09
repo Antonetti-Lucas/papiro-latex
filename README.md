@@ -1,29 +1,39 @@
-# latexApp
+<img src="desktop/icon.svg" alt="" width="80" />
 
-A single-user LaTeX editor that runs offline on Windows, with no compile time limit.
-Editor on the left, PDF on the right, and the same `latexmk` command Overleaf uses.
+# Papiro LaTeX
+
+A LaTeX editor for Windows that works offline and has no compile time limit.
+
+- Editor and PDF side by side, with a collapsible file list
+- Compiles with the same `latexmk` command Overleaf uses (pdfLaTeX, LaTeX, XeLaTeX, LuaLaTeX)
+- Autosave, auto-compile, and errors that jump to their line
+- Warnings for things that work on Windows but fail on Overleaf
+- Dark mode
 
 ## Requirements
 
-- Node.js 22 or newer
-- TeX Live (full scheme), installed with the
-  [official installer](https://tug.org/texlive/windows.html)
+- [Node.js](https://nodejs.org) 22 or newer
+- [TeX Live](https://tug.org/texlive/windows.html), full scheme
 
-## Run
+## Install
 
 ```powershell
 npm install
-npm run dev
 ```
-
-Then open <http://localhost:5173>. Projects are stored in `projects/`, which git ignores.
-
-## Check
 
 ```powershell
-npm test
-npm run typecheck
+npm run shortcut
 ```
+
+This adds a **Papiro LaTeX** icon to the desktop and the Start menu. Opening it starts the
+app in its own window; closing the window stops it. After updating the code, run
+`npm run build`.
+
+## Projects
+
+Each project is a folder in `projects/`. Opening a folder you copied there asks whether you
+trust it, because a trusted project can run programs while compiling. The answer is saved
+inside the folder, so only copy in projects from sources you trust.
 
 ## Shortcuts
 
@@ -33,10 +43,22 @@ npm run typecheck
 | Ctrl+Enter | Compile |
 | Ctrl+B | Show or hide the file list |
 
-## Status
+## Development
 
-Phases 0 and 1 of [PLAN.md](PLAN.md) are done. File history, Overleaf ZIP export and
-import, and editing helpers are still to come.
+```powershell
+npm run dev
+```
 
-Only copy folders you trust into `projects/`: the trust setting is stored inside the
-project folder, so a downloaded project could mark itself as trusted.
+Then open <http://localhost:5173>.
+
+```powershell
+npm test
+```
+
+```powershell
+npm run typecheck
+```
+
+## License
+
+[MIT](LICENSE)

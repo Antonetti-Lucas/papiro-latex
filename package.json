@@ -1,10 +1,11 @@
 {
-  "name": "latexapp",
+  "name": "papiro-latex",
   "private": true,
   "type": "module",
   "workspaces": [
     "server",
-    "web"
+    "web",
+    "desktop"
   ],
   "engines": {
     "node": ">=22"
@@ -13,9 +14,12 @@
     "dev": "concurrently -k -n server,web -c blue,green \"npm run dev -w server\" \"npm run dev -w web\"",
     "test": "npm test -w server",
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
-    "build": "npm run build -w web"
+    "build": "npm run build -w web",
+    "desktop": "npm run build && electron desktop",
+    "shortcut": "npm run build && electron desktop/create-shortcuts.js"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"
-  }
+  },
+  "license": "MIT"
 }

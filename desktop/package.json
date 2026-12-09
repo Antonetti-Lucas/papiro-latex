@@ -1,0 +1,10 @@
+{
+  "name": "papiro-latex-desktop",
+  "productName": "Papiro LaTeX",
+  "private": true,
+  "type": "module",
+  "main": "main.js",
+  "dependencies": {
+    "electron": "^45.6.2"
+  }
+}

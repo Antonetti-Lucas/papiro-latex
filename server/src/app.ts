@@ -1,6 +1,7 @@
 import { createReadStream, existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import multipart from '@fastify/multipart';
+import fastifyStatic from '@fastify/static';
 import websocket from '@fastify/websocket';
 import Fastify from 'fastify';
 import { CompileManager, type CompileEvent, type CompileOptions } from './compile';
@@ -15,7 +16,20 @@ const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml', '.pdf': 'application/pdf',
 };
 
+// The page may only load what this machine serves, so the app stays offline.
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob:",
+  "font-src 'self' data:",
+  "worker-src 'self' blob:",
+  "connect-src 'self'",
+].join('; ');
+
 export interface AppOptions {
+  /** Folder with the built front end; omitted when Vite serves it. */
+  webRoot?: string;
   workspace: string;
   template: string;
   tex: TexInstall;
@@ -26,7 +40,7 @@ export interface AppOptions {
 type IdParams = { Params: { id: string } };
 type PathQuery = IdParams & { Querystring: { path?: string } };
 
-export async function buildApp({ workspace, template, tex, origins }: AppOptions) {
+export async function buildApp({ workspace, template, tex, origins, webRoot }: AppOptions) {
   const app = Fastify({ bodyLimit: 20 * 1024 * 1024 });
   const sockets = new Set<{ send(data: string): void }>();
   const compiler = new CompileManager(tex, (event: CompileEvent) => {
@@ -46,6 +60,12 @@ export async function buildApp({ workspace, template, tex, origins }: AppOptions
 
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
   await app.register(websocket);
+  if (webRoot) {
+    await app.register(fastifyStatic, {
+      root: webRoot,
+      setHeaders: (reply) => void reply.header('Content-Security-Policy', CSP),
+    });
+  }
   app.get('/ws', { websocket: true }, (socket) => {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));

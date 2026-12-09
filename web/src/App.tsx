@@ -27,7 +27,7 @@ function ProjectList({ theme }: { theme: Theme }) {
   return (
     <div className="project-page">
       <main className="project-list">
-        <h1>Projects</h1>
+        <h1>Papiro LaTeX</h1>
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -71,7 +71,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    document.title = projectId ? `${projectId} · latexApp` : 'latexApp';
+    document.title = projectId ? `${projectId} · Papiro LaTeX` : 'Papiro LaTeX';
   }, [projectId]);
 
   return projectId

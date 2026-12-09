@@ -6,3 +6,5 @@ projects/
 web/public/pdfjs/
 *.log
 *.tsbuildinfo
+# Local planning notes
+PLAN.md

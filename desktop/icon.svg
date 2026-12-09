@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="52" fill="#1a7f4b"/>
+  <!-- A papyrus scroll with a summation sign. -->
+  <rect x="60" y="52" width="136" height="152" fill="#fbf1d6"/>
+  <rect x="36" y="34" width="184" height="36" rx="18" fill="#e7cf9a"/>
+  <rect x="36" y="186" width="184" height="36" rx="18" fill="#e7cf9a"/>
+  <path d="M90 84H168V108H128L152 128L128 148H168V172H90V154L122 128L90 102Z" fill="#1b222c"/>
+</svg>

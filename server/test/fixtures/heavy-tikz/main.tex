@@ -1,0 +1,17 @@
+\documentclass{article}
+\usepackage{tikz}
+\begin{document}
+This document is deliberately slow to compile.
+
+% Raise \outer to make the compile longer.
+\newcount\outer \outer=1800
+\newcount\done
+\loop
+  \foreach \i in {1,...,200}{\pgfmathsetmacro\unused{sin(\i)*cos(\i)+sqrt(\i)}}%
+  \advance\done by 1
+\ifnum\done<\outer\repeat
+
+\begin{tikzpicture}
+  \foreach \a in {0,10,...,350} \draw (0,0) -- (\a:3);
+\end{tikzpicture}
+\end{document}

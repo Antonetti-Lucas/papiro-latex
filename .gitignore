@@ -1,0 +1,8 @@
+node_modules/
+dist/
+build/
+.build/
+projects/
+web/public/pdfjs/
+*.log
+*.tsbuildinfo

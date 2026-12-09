@@ -1,0 +1,92 @@
+export type Compiler = 'pdflatex' | 'latex' | 'xelatex' | 'lualatex';
+
+export interface ProjectConfig {
+  compiler: Compiler;
+  mainDocument: string;
+  texliveVersion: string;
+  trusted: boolean | null;
+}
+
+export interface ProjectInfo {
+  id: string;
+  config: ProjectConfig;
+  texYear: string;
+  texAvailable: boolean;
+}
+
+export interface TreeNode {
+  name: string;
+  path: string;
+  type: 'file' | 'dir';
+  children?: TreeNode[];
+}
+
+export interface Problem {
+  file: string | null;
+  line: number | null;
+  message: string;
+}
+
+export interface CompileResult {
+  compileId?: number;
+  status: 'idle' | 'running' | 'success' | 'failed' | 'cancelled' | 'timeout';
+  durationMs?: number;
+  hasPdf: boolean;
+  errors: Problem[];
+  warnings: Problem[];
+}
+
+export type FileContent = { kind: 'text' | 'not-utf8'; content: string } | { kind: 'binary' };
+
+export class ApiError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function request<T>(url: string, method = 'GET', body?: unknown): Promise<T> {
+  const isForm = body instanceof FormData;
+  const response = await fetch(url, {
+    method,
+    headers: body === undefined || isForm ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : isForm ? body : JSON.stringify(body),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(response.status, data?.message ?? 'The server is not responding');
+  return data as T;
+}
+
+const base = (id: string) => `/api/projects/${encodeURIComponent(id)}`;
+const query = (params: Record<string, string>) => new URLSearchParams(params).toString();
+
+export const api = {
+  projects: () => request<{ id: string; modifiedAt: number }[]>('/api/projects'),
+  createProject: (name: string) => request<{ id: string }>('/api/projects', 'POST', { name }),
+  project: (id: string) => request<ProjectInfo>(base(id)),
+  configure: (id: string, patch: Partial<ProjectConfig>) => request<ProjectConfig>(base(id), 'PATCH', patch),
+  tree: (id: string) => request<TreeNode[]>(`${base(id)}/tree`),
+  readFile: (id: string, path: string) => request<FileContent>(`${base(id)}/file?${query({ path })}`),
+  writeFile: (id: string, path: string, content: string) => request(`${base(id)}/file`, 'PUT', { path, content }),
+  createEntry: (id: string, path: string, type: 'file' | 'dir') => request(`${base(id)}/entry`, 'POST', { path, type }),
+  rename: (id: string, from: string, to: string) => request(`${base(id)}/rename`, 'POST', { from, to }),
+  remove: (id: string, path: string) => request(`${base(id)}/entry?${query({ path })}`, 'DELETE'),
+  upload: (id: string, dir: string, file: File, overwrite: boolean) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<{ path: string }>(
+      `${base(id)}/upload?${query({ dir, overwrite: overwrite ? '1' : '0' })}`, 'POST', form,
+    );
+  },
+  compile: (id: string, options: { stopOnFirstError: boolean; timeLimitSec: number }) =>
+    request<{ compileId: number }>(`${base(id)}/compile`, 'POST', options),
+  stopCompile: (id: string) => request(`${base(id)}/compile`, 'DELETE'),
+  compileStatus: (id: string) => request<CompileResult>(`${base(id)}/compile`),
+  rawUrl: (id: string, path: string) => `${base(id)}/raw?${query({ path })}`,
+  pdfUrl: (id: string, version: number) => `${base(id)}/pdf?v=${version}`,
+  downloadUrl: (id: string) => `${base(id)}/pdf?download=1`,
+  logUrl: (id: string) => `${base(id)}/log`,
+};
+
+export function flattenFiles(nodes: TreeNode[]): string[] {
+  return nodes.flatMap((n) => (n.type === 'dir' ? flattenFiles(n.children ?? []) : [n.path]));
+}

@@ -1,0 +1,141 @@
+import { useEffect, useState } from 'react';
+import type { Compiler, ProjectConfig, ProjectInfo } from '../api';
+import type { CompileState } from '../useCompile';
+
+export interface Settings {
+  autoCompile: boolean;
+  stopOnFirstError: boolean;
+  /** 0 = no limit. */
+  timeLimitSec: number;
+}
+
+interface Props {
+  project: ProjectInfo;
+  texFiles: string[];
+  compile: CompileState;
+  settings: Settings;
+  saveError: string | null;
+  onSettings(settings: Settings): void;
+  onConfigure(patch: Partial<ProjectConfig>): void;
+  onCompile(): void;
+  onStop(): void;
+  onToggleSidebar(): void;
+}
+
+const ENGINES: Record<Compiler, string> = {
+  pdflatex: 'pdfLaTeX',
+  latex: 'LaTeX',
+  xelatex: 'XeLaTeX',
+  lualatex: 'LuaLaTeX',
+};
+
+function Status({ compile }: { compile: CompileState }) {
+  const [now, setNow] = useState(Date.now());
+  const running = compile.status === 'running';
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [running]);
+
+  const seconds = ((compile.durationMs ?? 0) / 1000).toFixed(1);
+  const text = {
+    idle: '',
+    running: `Compiling… ${Math.max(0, Math.floor((now - (compile.startedAt ?? now)) / 1000))} s`,
+    success: `Compiled in ${seconds} s`,
+    failed: compile.durationMs ? `Errors after ${seconds} s` : 'Compile failed',
+    cancelled: 'Stopped',
+    timeout: 'Time limit reached',
+  }[compile.status];
+
+  return <span className={`status ${compile.status}`} role="status">{text}</span>;
+}
+
+export function TopBar(props: Props) {
+  const { project, compile, settings } = props;
+  const { config, texYear } = project;
+  const set = (patch: Partial<Settings>) => props.onSettings({ ...settings, ...patch });
+  const years = Array.from({ length: Number(texYear) - 2019 }, (_, i) => String(Number(texYear) - i));
+  if (!years.includes(config.texliveVersion)) years.push(config.texliveVersion);
+
+  return (
+    <header className="topbar">
+      <button onClick={props.onToggleSidebar} title="Files (Ctrl+B)" aria-label="Toggle file sidebar">☰</button>
+      <a href="#/" className="muted">Projects</a>
+      <strong className="project-name">{project.id}</strong>
+
+      <button className="primary" onClick={props.onCompile} title="Ctrl+Enter">Recompile</button>
+      {compile.status === 'running' && <button onClick={props.onStop}>Stop</button>}
+      <Status compile={compile} />
+      {props.saveError && <span className="status failed" title={props.saveError}>Not saved</span>}
+
+      <span className="spacer" />
+
+      <label>
+        <input type="checkbox" checked={settings.autoCompile} onChange={(e) => set({ autoCompile: e.target.checked })} />
+        Auto-compile
+      </label>
+      <select
+        aria-label="Compiler"
+        value={config.compiler}
+        onChange={(e) => props.onConfigure({ compiler: e.target.value as Compiler })}
+      >
+        {Object.entries(ENGINES).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+      </select>
+      <select
+        aria-label="Main document"
+        value={config.mainDocument}
+        onChange={(e) => props.onConfigure({ mainDocument: e.target.value })}
+      >
+        {!props.texFiles.includes(config.mainDocument) && <option value={config.mainDocument}>{config.mainDocument}</option>}
+        {props.texFiles.map((file) => <option key={file} value={file}>{file}</option>)}
+      </select>
+
+      <button disabled title="File history arrives in Phase 2">History</button>
+
+      <details className="settings">
+        <summary className="button">
+          Settings{config.texliveVersion !== texYear || config.trusted === false ? ' ⚠' : ''}
+        </summary>
+        <div className="settings-panel">
+          <label>
+            <input
+              type="checkbox"
+              checked={settings.stopOnFirstError}
+              onChange={(e) => set({ stopOnFirstError: e.target.checked })}
+            />
+            Stop on first error
+          </label>
+          <label>
+            Time limit (seconds)
+            <input
+              type="number"
+              min="0"
+              placeholder="none"
+              value={settings.timeLimitSec || ''}
+              onChange={(e) => set({ timeLimitSec: Math.max(0, Number(e.target.value) || 0) })}
+            />
+          </label>
+          <label>
+            TeX Live version
+            <select value={config.texliveVersion} onChange={(e) => props.onConfigure({ texliveVersion: e.target.value })}>
+              {years.map((year) => <option key={year}>{year}</option>)}
+            </select>
+          </label>
+          <p className={config.texliveVersion === texYear ? 'muted' : 'warning-count'}>
+            Installed here: TeX Live {texYear}
+            {config.texliveVersion !== texYear && ', so output may differ from Overleaf'}
+          </p>
+          <label>
+            <input
+              type="checkbox"
+              checked={config.trusted === true}
+              onChange={(e) => props.onConfigure({ trusted: e.target.checked })}
+            />
+            Trusted (shell escape and latexmkrc)
+          </label>
+        </div>
+      </details>
+    </header>
+  );
+}

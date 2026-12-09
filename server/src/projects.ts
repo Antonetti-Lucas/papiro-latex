@@ -1,0 +1,132 @@
+import { promises as fs } from 'node:fs';
+import path from 'node:path';
+import { HttpError, resolveInside, resolveUserPath, validateName } from './paths';
+
+export const COMPILERS = ['pdflatex', 'latex', 'xelatex', 'lualatex'] as const;
+export type Compiler = (typeof COMPILERS)[number];
+
+export interface ProjectConfig {
+  compiler: Compiler;
+  mainDocument: string;
+  texliveVersion: string;
+  /** null = the user has not been asked yet. */
+  trusted: boolean | null;
+}
+
+export interface TreeNode {
+  name: string;
+  path: string;
+  type: 'file' | 'dir';
+  children?: TreeNode[];
+}
+
+const CONFIG_FILE = '.latexapp.json';
+
+export async function projectDir(workspace: string, id: string): Promise<string> {
+  validateName(id);
+  if (id.startsWith('.')) throw new HttpError(404, 'Project not found');
+  const { abs } = await resolveInside(workspace, id);
+  const stat = await fs.stat(abs).catch(() => null);
+  if (!stat?.isDirectory()) throw new HttpError(404, 'Project not found');
+  return abs;
+}
+
+export async function listProjects(workspace: string) {
+  const entries = await fs.readdir(workspace, { withFileTypes: true });
+  const projects = await Promise.all(
+    entries
+      .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
+      .map(async (e) => ({ id: e.name, modifiedAt: (await fs.stat(path.join(workspace, e.name))).mtimeMs })),
+  );
+  return projects.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+export async function createProject(workspace: string, name: unknown, template: string, texYear: string) {
+  const id = typeof name === 'string' ? name.trim() : '';
+  validateName(id);
+  if (id.startsWith('.')) throw new HttpError(400, 'Project names cannot start with a dot');
+  const { abs } = await resolveInside(workspace, id);
+  try {
+    await fs.mkdir(abs);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'EEXIST') throw new HttpError(409, 'A project with that name exists');
+    throw error;
+  }
+  await fs.cp(template, abs, { recursive: true });
+  // Written here by the user, so shell escape is allowed from the start.
+  await writeConfig(abs, { compiler: 'pdflatex', mainDocument: 'main.tex', texliveVersion: texYear, trusted: true });
+  return id;
+}
+
+export async function fileTree(dir: string, prefix = '', depth = 0): Promise<TreeNode[]> {
+  if (depth > 12) return [];
+  const entries = await fs.readdir(path.join(dir, prefix), { withFileTypes: true });
+  const nodes: TreeNode[] = [];
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') && entry.name !== '.latexmkrc') continue;
+    const rel = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) {
+      nodes.push({ name: entry.name, path: rel, type: 'dir', children: await fileTree(dir, rel, depth + 1) });
+    } else if (entry.isFile()) {
+      nodes.push({ name: entry.name, path: rel, type: 'file' });
+    }
+  }
+  return nodes.sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === 'dir' ? -1 : 1));
+}
+
+export function flattenFiles(nodes: TreeNode[]): string[] {
+  return nodes.flatMap((n) => (n.type === 'dir' ? flattenFiles(n.children ?? []) : [n.path]));
+}
+
+export async function detectMainDocument(dir: string): Promise<string> {
+  const texFiles = flattenFiles(await fileTree(dir))
+    .filter((f) => f.toLowerCase().endsWith('.tex'))
+    // Root files first, with main.tex ahead of the rest.
+    .sort((a, b) => a.split('/').length - b.split('/').length || Number(b === 'main.tex') - Number(a === 'main.tex'));
+  for (const file of texFiles) {
+    const text = await fs.readFile(path.join(dir, file), 'utf8');
+    if (/^[^%\n]*\\documentclass/m.test(text)) return file;
+  }
+  return texFiles[0] ?? 'main.tex';
+}
+
+export async function readConfig(dir: string, texYear: string): Promise<ProjectConfig> {
+  let stored: Partial<ProjectConfig> = {};
+  try {
+    stored = JSON.parse(await fs.readFile(path.join(dir, CONFIG_FILE), 'utf8'));
+  } catch {
+    // Missing or broken: fall back to detected defaults.
+  }
+  return {
+    compiler: COMPILERS.includes(stored.compiler as Compiler) ? stored.compiler! : 'pdflatex',
+    mainDocument: typeof stored.mainDocument === 'string' ? stored.mainDocument : await detectMainDocument(dir),
+    texliveVersion: typeof stored.texliveVersion === 'string' ? stored.texliveVersion : texYear,
+    trusted: typeof stored.trusted === 'boolean' ? stored.trusted : null,
+  };
+}
+
+export async function writeConfig(dir: string, config: ProjectConfig): Promise<void> {
+  await fs.writeFile(path.join(dir, CONFIG_FILE), `${JSON.stringify(config, null, 2)}\n`);
+}
+
+export async function updateConfig(dir: string, patch: Record<string, unknown>, texYear: string) {
+  const config = await readConfig(dir, texYear);
+  if (patch.compiler !== undefined) {
+    if (!COMPILERS.includes(patch.compiler as Compiler)) throw new HttpError(400, 'Unknown compiler');
+    config.compiler = patch.compiler as Compiler;
+  }
+  if (patch.mainDocument !== undefined) {
+    const { abs, rel } = await resolveUserPath(dir, patch.mainDocument);
+    if (!rel.toLowerCase().endsWith('.tex') || !(await fs.stat(abs).catch(() => null))?.isFile()) {
+      throw new HttpError(400, 'The main document must be an existing .tex file');
+    }
+    config.mainDocument = rel;
+  }
+  if (patch.texliveVersion !== undefined) {
+    if (!/^\d{4}$/.test(String(patch.texliveVersion))) throw new HttpError(400, 'Invalid TeX Live year');
+    config.texliveVersion = String(patch.texliveVersion);
+  }
+  if (patch.trusted !== undefined) config.trusted = patch.trusted === true;
+  await writeConfig(dir, config);
+  return config;
+}

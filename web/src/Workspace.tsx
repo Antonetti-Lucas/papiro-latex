@@ -1,0 +1,244 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Group, Panel, Separator } from 'react-resizable-panels';
+import { api, ApiError, flattenFiles, type ProjectConfig, type ProjectInfo, type TreeNode } from './api';
+import { CodeEditor, type EditorHandle } from './components/CodeEditor';
+import { useDialog } from './components/Dialog';
+import { PdfPane } from './components/PdfPane';
+import { ProblemsPanel } from './components/ProblemsPanel';
+import { Sidebar } from './components/Sidebar';
+import { TopBar, type Settings } from './components/TopBar';
+import { useCompileEvents } from './useCompile';
+import { useStored } from './useStored';
+
+/** Extra quiet time after an autosave before auto-compiling. */
+const AUTO_COMPILE_MS = 800;
+
+export function Workspace({ projectId }: { projectId: string }) {
+  const [project, setProject] = useState<ProjectInfo | null>(null);
+  const [tree, setTree] = useState<TreeNode[]>([]);
+  const [active, setActive] = useState<string | null>(null);
+  const [line, setLine] = useState<{ number: number } | null>(null);
+  const [sidebar, setSidebar] = useState(false);
+  const [problemsOpen, setProblemsOpen] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [settings, setSettings] = useStored<Settings>('settings', {
+    autoCompile: true,
+    stopOnFirstError: false,
+    timeLimitSec: 0,
+  });
+  const editor = useRef<EditorHandle>(null);
+  const autoTimer = useRef<number | undefined>(undefined);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const [ask, dialog] = useDialog();
+  const { state: compileState, fail } = useCompileEvents(projectId);
+
+  const compile = useCallback(async () => {
+    clearTimeout(autoTimer.current);
+    try {
+      await editor.current?.flush();
+      // That save re-armed auto-compile; this compile already covers it.
+      clearTimeout(autoTimer.current);
+      const { stopOnFirstError, timeLimitSec } = settingsRef.current;
+      await api.compile(projectId, { stopOnFirstError, timeLimitSec });
+    } catch (error) {
+      fail((error as Error).message);
+    }
+  }, [projectId, fail]);
+
+  const refreshTree = useCallback(async () => {
+    const next = await api.tree(projectId);
+    setTree(next);
+    return next;
+  }, [projectId]);
+
+  const opened = useRef(false);
+  useEffect(() => {
+    if (opened.current) return;
+    opened.current = true;
+    (async () => {
+      let info = await api.project(projectId);
+      const files = flattenFiles(await refreshTree());
+      setSidebar(files.filter((f) => f.toLowerCase().endsWith('.tex')).length > 1);
+      setActive(files.includes(info.config.mainDocument) ? info.config.mainDocument : (files[0] ?? null));
+      setProject(info);
+
+      if (info.config.trusted === null) {
+        const trusted = await ask.confirm(
+          `Do you trust "${projectId}"? Trusting it lets its documents and latexmkrc run programs on this computer.`,
+          'Trust',
+          "Don't trust",
+        );
+        info = { ...info, config: await api.configure(projectId, { trusted }) };
+        setProject(info);
+      }
+      const status = await api.compileStatus(projectId);
+      if (!status.hasPdf && status.status === 'idle' && files.includes(info.config.mainDocument)) await compile();
+    })().catch((error) => setLoadError((error as Error).message));
+  }, [projectId, ask, compile, refreshTree]);
+
+  useEffect(() => () => clearTimeout(autoTimer.current), []);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 's' || key === 'enter') void compile();
+      else if (key === 'b') setSidebar((open) => !open);
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [compile]);
+
+  // Shows the problem list when errors first appear.
+  const hadErrors = useRef(false);
+  useEffect(() => {
+    if (compileState.status === 'running') return;
+    const has = compileState.errors.length > 0;
+    if (has && !hadErrors.current) setProblemsOpen(true);
+    hadErrors.current = has;
+  }, [compileState]);
+
+  const run = async (action: () => Promise<unknown>) => {
+    try {
+      await action();
+    } catch (error) {
+      await ask.confirm((error as Error).message, 'OK', 'Close');
+    }
+    await refreshTree();
+    setProject(await api.project(projectId));
+  };
+
+  const createEntry = async (type: 'file' | 'dir') => {
+    const path = await ask.prompt(type === 'file' ? 'New file (for example chapters/intro.tex)' : 'New folder');
+    if (!path) return;
+    await run(async () => {
+      await api.createEntry(projectId, path, type);
+      if (type === 'file') setActive(path);
+    });
+  };
+
+  const renameEntry = async (node: TreeNode) => {
+    const to = await ask.prompt(`Rename or move "${node.path}" to`, node.path);
+    if (!to || to === node.path) return;
+    await run(async () => {
+      await editor.current?.flush();
+      await api.rename(projectId, node.path, to);
+      editor.current?.forget(node.path);
+      setActive((current) =>
+        current === node.path || current?.startsWith(`${node.path}/`) ? to + current.slice(node.path.length) : current,
+      );
+    });
+  };
+
+  const deleteEntry = async (node: TreeNode) => {
+    const what = node.type === 'dir' ? `the folder "${node.path}" and everything in it` : `"${node.path}"`;
+    if (!(await ask.confirm(`Permanently delete ${what}?`, 'Delete'))) return;
+    await run(async () => {
+      // Dropped first so a pending autosave cannot bring the file back.
+      editor.current?.forget(node.path);
+      setActive((current) => (current === node.path || current?.startsWith(`${node.path}/`) ? null : current));
+      await api.remove(projectId, node.path);
+    });
+  };
+
+  const upload = (dir: string, files: File[]) =>
+    run(async () => {
+      for (const file of files) {
+        try {
+          await api.upload(projectId, dir, file, false);
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 409) throw error;
+          if (!(await ask.confirm(`${error.message}. Replace it?`, 'Replace'))) continue;
+          editor.current?.forget(dir ? `${dir}/${file.name}` : file.name);
+          await api.upload(projectId, dir, file, true);
+        }
+      }
+    });
+
+  const configure = async (patch: Partial<ProjectConfig>) => {
+    await run(() => api.configure(projectId, patch));
+    if (patch.compiler || patch.mainDocument) void compile();
+  };
+
+  const jump = (file: string, number: number | null) => {
+    setActive(file);
+    if (number) setLine({ number });
+  };
+
+  if (loadError) {
+    return (
+      <div className="placeholder">
+        {loadError} <a href="#/">Back to projects</a>
+      </div>
+    );
+  }
+  if (!project) return <div className="placeholder">Loading…</div>;
+
+  return (
+    <div className="workspace">
+      <TopBar
+        project={project}
+        texFiles={flattenFiles(tree).filter((f) => f.toLowerCase().endsWith('.tex'))}
+        compile={compileState}
+        settings={settings}
+        saveError={saveError}
+        onSettings={setSettings}
+        onConfigure={configure}
+        onCompile={compile}
+        onStop={() => void api.stopCompile(projectId)}
+        onToggleSidebar={() => setSidebar((open) => !open)}
+      />
+      {!project.texAvailable && <div className="banner">latexmk was not found. Install TeX Live and restart the server.</div>}
+      <div className="workspace-body">
+        {sidebar && (
+          <Sidebar
+            tree={tree}
+            active={active}
+            mainDocument={project.config.mainDocument}
+            onOpen={setActive}
+            onNew={createEntry}
+            onRename={renameEntry}
+            onDelete={deleteEntry}
+            onUpload={upload}
+          />
+        )}
+        <Group orientation="horizontal" className="panes">
+          <Panel id="editor" defaultSize="50%" minSize="20%">
+            <div className="editor-column">
+              <CodeEditor
+                ref={editor}
+                projectId={projectId}
+                path={active}
+                line={line}
+                onEdit={() => clearTimeout(autoTimer.current)}
+                onSaved={() => {
+                  clearTimeout(autoTimer.current);
+                  if (settingsRef.current.autoCompile) autoTimer.current = window.setTimeout(compile, AUTO_COMPILE_MS);
+                }}
+                onSaveError={setSaveError}
+              />
+              <ProblemsPanel
+                projectId={projectId}
+                errors={compileState.errors}
+                warnings={compileState.warnings}
+                open={problemsOpen}
+                onToggle={() => setProblemsOpen((open) => !open)}
+                onJump={jump}
+              />
+            </div>
+          </Panel>
+          <Separator className="divider" />
+          <Panel id="pdf" minSize="20%">
+            <PdfPane projectId={projectId} version={compileState.pdfVersion} />
+          </Panel>
+        </Group>
+      </div>
+      {dialog}
+    </div>
+  );
+}

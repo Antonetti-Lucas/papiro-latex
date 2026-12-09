@@ -12,6 +12,10 @@ export interface EditorHandle {
   jumpTo(line: number): void;
   /** Drops cached documents at or under a path that was renamed or deleted. */
   forget(path: string): void;
+  /** Drops every cached document, so nothing here can overwrite what changes on disk. */
+  forgetAll(): void;
+  /** Reads the open file from disk again. */
+  reload(): void;
 }
 
 interface Doc {
@@ -45,6 +49,7 @@ export function CodeEditor({ projectId, path, line, ref, ...callbacks }: Props) 
   events.current = callbacks;
   const [kind, setKind] = useState<FileContent['kind'] | 'loading'>('loading');
   const [error, setError] = useState<string | null>(null);
+  const [generation, setGeneration] = useState(0);
 
   const isDirty = (doc: Doc) => !doc.state.doc.eq(doc.saved);
 
@@ -109,6 +114,13 @@ export function CodeEditor({ projectId, path, line, ref, ...callbacks }: Props) 
         clearTimeout(doc.timer);
         docs.current.delete(file);
       }
+    },
+    forgetAll() {
+      for (const doc of docs.current.values()) clearTimeout(doc.timer);
+      docs.current.clear();
+    },
+    reload() {
+      setGeneration((n) => n + 1);
     },
   }));
 
@@ -179,7 +191,7 @@ export function CodeEditor({ projectId, path, line, ref, ...callbacks }: Props) 
     return () => {
       stale = true;
     };
-  }, [projectId, path]);
+  }, [projectId, path, generation]);
 
   useEffect(() => {
     if (shown.current === path) jumpIfRequested();

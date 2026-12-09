@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { TreeNode } from '../api';
 
 interface Props {
@@ -10,12 +10,33 @@ interface Props {
   onRename(node: TreeNode): void;
   onDelete(node: TreeNode): void;
   onUpload(dir: string, files: File[]): void;
+  onHistory(node: TreeNode): void;
 }
 
 export function Sidebar(props: Props) {
   const [closed, setClosed] = useState<Set<string>>(new Set());
   const input = useRef<HTMLInputElement>(null);
   const target = useRef('');
+  const [menu, setMenu] = useState<{ node: TreeNode; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = (event: Event) => {
+      if (event instanceof KeyboardEvent && event.key !== 'Escape') return;
+      if (event.target instanceof Element && event.target.closest('.context-menu')) return;
+      setMenu(null);
+    };
+    const events = ['pointerdown', 'keydown', 'blur', 'resize'];
+    for (const name of events) window.addEventListener(name, close);
+    return () => {
+      for (const name of events) window.removeEventListener(name, close);
+    };
+  }, [menu]);
+
+  const choose = (action: (node: TreeNode) => void) => {
+    action(menu!.node);
+    setMenu(null);
+  };
 
   const upload = (dir: string) => {
     target.current = dir;
@@ -32,7 +53,15 @@ export function Sidebar(props: Props) {
   const render = (nodes: TreeNode[], depth: number) =>
     nodes.map((node) => (
       <li key={node.path}>
-        <div className={`tree-row ${props.active === node.path ? 'active' : ''}`} style={{ paddingLeft: depth * 12 + 6 }}>
+        <div
+          className={`tree-row ${props.active === node.path ? 'active' : ''}`}
+          style={{ paddingLeft: depth * 12 + 6 }}
+          onContextMenu={(event) => {
+            if (node.type === 'dir') return;
+            event.preventDefault();
+            setMenu({ node, x: event.clientX, y: event.clientY });
+          }}
+        >
           <button
             className="tree-name"
             title={node.path}
@@ -70,6 +99,13 @@ export function Sidebar(props: Props) {
         />
       </div>
       <ul>{render(props.tree, 0)}</ul>
+      {menu && (
+        <div className="context-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
+          <button role="menuitem" autoFocus onClick={() => choose(props.onHistory)}>History of this file</button>
+          <button role="menuitem" onClick={() => choose(props.onRename)}>Rename or move</button>
+          <button role="menuitem" onClick={() => choose(props.onDelete)}>Delete</button>
+        </div>
+      )}
     </nav>
   );
 }

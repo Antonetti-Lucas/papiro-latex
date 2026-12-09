@@ -8,11 +8,13 @@ A LaTeX editor for Windows that works offline and has no compile time limit.
 - Compiles with the same `latexmk` command Overleaf uses (pdfLaTeX, LaTeX, XeLaTeX, LuaLaTeX)
 - Autosave, auto-compile, and errors that jump to their line
 - Warnings for things that work on Windows but fail on Overleaf
+- File history with labels, diffs and undoable restores, kept in a git repository inside each project
 - Dark mode
 
 ## Requirements
 
 - [Node.js](https://nodejs.org) 22 or newer
+- [Git](https://git-scm.com), for the file history
 - [TeX Live](https://tug.org/texlive/windows.html), full scheme
 
 ## Install

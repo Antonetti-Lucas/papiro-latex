@@ -7,6 +7,7 @@ import Fastify from 'fastify';
 import { CompileManager, type CompileEvent, type CompileOptions } from './compile';
 import { HttpError, resolveUserPath } from './paths';
 import { createProject, fileTree, listProjects, projectDir, readConfig, updateConfig } from './projects';
+import { SessionManager } from './sessions';
 import type { TexInstall } from './tex';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -35,17 +36,42 @@ export interface AppOptions {
   tex: TexInstall;
   /** Browser origins allowed to call the API. */
   origins: string[];
+  /** Overrides the snapshot timings; used by tests. */
+  idleMs?: number;
+  closeGraceMs?: number;
 }
 
 type IdParams = { Params: { id: string } };
 type PathQuery = IdParams & { Querystring: { path?: string } };
+type SlugParams = { Params: { id: string; slug: string } };
 
-export async function buildApp({ workspace, template, tex, origins, webRoot }: AppOptions) {
+/** File bytes as the editor and the history view show them. */
+function describeFile(bytes: Buffer) {
+  if (bytes.includes(0)) return { kind: 'binary' as const };
+  try {
+    const content = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    return { kind: 'text' as const, content };
+  } catch {
+    // Shown read-only: saving it as UTF-8 would corrupt it.
+    return { kind: 'not-utf8' as const, content: bytes.toString('latin1') };
+  }
+}
+
+export async function buildApp({ workspace, template, tex, origins, webRoot, idleMs, closeGraceMs }: AppOptions) {
   const app = Fastify({ bodyLimit: 20 * 1024 * 1024 });
   const sockets = new Set<{ send(data: string): void }>();
-  const compiler = new CompileManager(tex, (event: CompileEvent) => {
+  const broadcast = (event: CompileEvent | { type: 'history:changed'; projectId: string }) => {
     for (const socket of sockets) socket.send(JSON.stringify(event));
+  };
+  const compiler = new CompileManager(tex, broadcast);
+  const history = new SessionManager({
+    workspace,
+    idleMs,
+    closeGraceMs,
+    isTrusted: async (dir) => (await readConfig(dir, tex.year)).trusted === true,
+    onSnapshot: (projectId) => broadcast({ type: 'history:changed', projectId }),
   });
+  await history.recover();
 
   // Other web pages must not be able to drive a server that compiles TeX.
   // Host blocks DNS rebinding; Origin blocks cross-site requests and sockets.
@@ -56,6 +82,9 @@ export async function buildApp({ workspace, template, tex, origins, webRoot }: A
       throw new HttpError(403, 'Forbidden');
     }
   });
+  // Registered ahead of the websocket plugin: closing waits for every window to
+  // answer, and the last snapshot must not wait on one that is frozen.
+  app.addHook('preClose', () => history.shutdown());
   app.addHook('onClose', () => compiler.stopAll());
 
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
@@ -66,18 +95,39 @@ export async function buildApp({ workspace, template, tex, origins, webRoot }: A
       setHeaders: (reply) => void reply.header('Content-Security-Policy', CSP),
     });
   }
-  app.get('/ws', { websocket: true }, (socket) => {
+  // A socket opened for a project is how the server knows a window shows it.
+  app.get<{ Querystring: { project?: string } }>('/ws', { websocket: true }, (socket, request) => {
+    const project = request.query.project;
     sockets.add(socket);
-    socket.on('close', () => sockets.delete(socket));
+    socket.on('close', () => {
+      sockets.delete(socket);
+      if (project) history.leave(project, socket);
+    });
+    if (!project) return;
+    socket.on('message', (data) => {
+      try {
+        history.setIdle(project, Number(JSON.parse(String(data)).idleMinutes) * 60_000);
+      } catch {
+        // Not a message this server knows.
+      }
+    });
+    void history.open(project, socket);
   });
 
   const dirOf = (id: string) => projectDir(workspace, id);
   const entry = async (id: string, rel: unknown) => resolveUserPath(await dirOf(id), rel);
+  /** For routes that change files: history first records what was there. */
+  const editing = async (id: string) => {
+    const dir = await dirOf(id);
+    await history.touch(id);
+    return dir;
+  };
 
   app.get('/api/projects', () => listProjects(workspace));
 
   app.post<{ Body: { name?: string } }>('/api/projects', async (request, reply) => {
     const id = await createProject(workspace, request.body?.name, template, tex.year);
+    await history.baseline(id);
     return reply.code(201).send({ id });
   });
 
@@ -86,22 +136,18 @@ export async function buildApp({ workspace, template, tex, origins, webRoot }: A
     return { id: request.params.id, config, texYear: tex.year, texAvailable: tex.latexmk !== null };
   });
 
-  app.patch<IdParams & { Body: Record<string, unknown> }>('/api/projects/:id', async (request) =>
-    updateConfig(await dirOf(request.params.id), request.body ?? {}, tex.year),
-  );
+  app.patch<IdParams & { Body: Record<string, unknown> }>('/api/projects/:id', async (request) => {
+    const config = await updateConfig(await dirOf(request.params.id), request.body ?? {}, tex.year);
+    // Trusting a project can be what turns its history on.
+    if (request.body?.trusted === true) await history.baseline(request.params.id);
+    return config;
+  });
 
   app.get<IdParams>('/api/projects/:id/tree', async (request) => fileTree(await dirOf(request.params.id)));
 
   app.get<PathQuery>('/api/projects/:id/file', async (request) => {
     const { abs } = await entry(request.params.id, request.query.path);
-    const bytes = await fs.readFile(abs);
-    if (bytes.includes(0)) return { kind: 'binary' };
-    try {
-      return { kind: 'text', content: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) };
-    } catch {
-      // Shown read-only: saving it as UTF-8 would corrupt it.
-      return { kind: 'not-utf8', content: bytes.toString('latin1') };
-    }
+    return describeFile(await fs.readFile(abs));
   });
 
   app.get<PathQuery>('/api/projects/:id/raw', async (request, reply) => {
@@ -117,6 +163,7 @@ export async function buildApp({ workspace, template, tex, origins, webRoot }: A
   app.put<IdParams & { Body: { path?: string; content?: string } }>('/api/projects/:id/file', async (request) => {
     const { abs } = await entry(request.params.id, request.body?.path);
     if (typeof request.body.content !== 'string') throw new HttpError(400, 'Missing content');
+    await history.touch(request.params.id);
     await fs.writeFile(abs, request.body.content, 'utf8');
     return { ok: true };
   });
@@ -124,6 +171,7 @@ export async function buildApp({ workspace, template, tex, origins, webRoot }: A
   app.post<IdParams & { Body: { path?: string; type?: string } }>('/api/projects/:id/entry', async (request, reply) => {
     const { abs, rel } = await entry(request.params.id, request.body?.path);
     if (existsSync(abs)) throw new HttpError(409, 'That name already exists');
+    await history.touch(request.params.id);
     if (request.body.type === 'dir') await fs.mkdir(abs, { recursive: true });
     else {
       await fs.mkdir(path.dirname(abs), { recursive: true });
@@ -140,6 +188,7 @@ export async function buildApp({ workspace, template, tex, origins, webRoot }: A
     if (!caseOnly && existsSync(to.abs)) throw new HttpError(409, 'That name already exists');
     // resolve() reports the on-disk case, so a case-only rename uses the requested name.
     const target = caseOnly ? path.join(path.dirname(from.abs), path.basename(String(request.body.to))) : to.abs;
+    await history.touch(request.params.id);
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.rename(from.abs, target);
 
@@ -154,6 +203,7 @@ export async function buildApp({ workspace, template, tex, origins, webRoot }: A
 
   app.delete<PathQuery>('/api/projects/:id/entry', async (request) => {
     const { abs } = await entry(request.params.id, request.query.path);
+    await history.touch(request.params.id);
     await fs.rm(abs, { recursive: true });
     return { ok: true };
   });
@@ -161,7 +211,7 @@ export async function buildApp({ workspace, template, tex, origins, webRoot }: A
   app.post<IdParams & { Querystring: { dir?: string; overwrite?: string } }>(
     '/api/projects/:id/upload',
     async (request) => {
-      const dir = await dirOf(request.params.id);
+      const dir = await editing(request.params.id);
       const file = await request.file();
       if (!file) throw new HttpError(400, 'No file');
       const name = path.basename(file.filename);
@@ -173,6 +223,65 @@ export async function buildApp({ workspace, template, tex, origins, webRoot }: A
       return { path: rel };
     },
   );
+
+  app.get<PathQuery>('/api/projects/:id/history', async (request) => {
+    await dirOf(request.params.id);
+    try {
+      const snapshots = await history.use(request.params.id, (repo) => repo.log(request.query.path));
+      return { available: true, snapshots };
+    } catch (error) {
+      if (error instanceof HttpError && error.statusCode === 409) return { available: false, reason: error.message };
+      throw error;
+    }
+  });
+
+  // One file in a snapshot, and as it was just before that snapshot.
+  app.get<IdParams & { Querystring: { commit?: string; path?: string; oldPath?: string; parent?: string } }>(
+    '/api/projects/:id/history/file',
+    async (request) => {
+      const { commit = '', parent, path: file, oldPath } = request.query;
+      await dirOf(request.params.id);
+      return history.use(request.params.id, async (repo) => {
+        const after = await repo.read(commit, file);
+        const before = parent ? await repo.read(parent, oldPath ?? file) : null;
+        return { before: before && describeFile(before), after: after && describeFile(after) };
+      });
+    },
+  );
+
+  app.post<IdParams & { Body: { commit?: string; from?: string; to?: string } }>(
+    '/api/projects/:id/history/restore',
+    async (request) => {
+      const { commit = '', from, to } = request.body ?? {};
+      await dirOf(request.params.id);
+      const result = await history.use(request.params.id, (repo) =>
+        to === undefined ? repo.restoreProject(commit) : repo.restoreFile(commit, from ?? to, to),
+      );
+      broadcast({ type: 'history:changed', projectId: request.params.id });
+      return result;
+    },
+  );
+
+  const changeLabels = async <T>(id: string, change: Parameters<typeof history.use<T>>[1]) => {
+    await dirOf(id);
+    const result = await history.use(id, change);
+    broadcast({ type: 'history:changed', projectId: id });
+    return result;
+  };
+
+  app.post<IdParams & { Body: { text?: string; commit?: string } }>('/api/projects/:id/labels', async (request, reply) => {
+    const label = await changeLabels(request.params.id, (repo) => repo.addLabel(request.body?.text, request.body?.commit));
+    return reply.code(201).send(label);
+  });
+
+  app.patch<SlugParams & { Body: { text?: string } }>('/api/projects/:id/labels/:slug', async (request) =>
+    changeLabels(request.params.id, (repo) => repo.renameLabel(request.params.slug, request.body?.text)),
+  );
+
+  app.delete<SlugParams>('/api/projects/:id/labels/:slug', async (request) => {
+    await changeLabels(request.params.id, (repo) => repo.deleteLabel(request.params.slug));
+    return { ok: true };
+  });
 
   app.post<IdParams & { Body: CompileOptions }>('/api/projects/:id/compile', async (request, reply) => {
     const dir = await dirOf(request.params.id);

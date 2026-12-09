@@ -18,7 +18,10 @@
  * Dark mode recolours only the surrounding interface, as Overleaf does:
  * the code editor and the PDF keep the light colours above.
  */
-:root[data-theme='dark'] :is(.topbar, .sidebar, .pdf-toolbar, .problems, .divider, .project-page, dialog) {
+:root[data-theme='dark'] :is(
+  .topbar, .sidebar, .pdf-toolbar, .problems, .divider, .project-page, dialog,
+  .history-header, .history-list, .history-detail-header
+) {
   color-scheme: dark;
   --bg: #2f3a4c;
   --panel: #1b222c;
@@ -180,6 +183,103 @@ label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
   box-shadow: 0 1px 4px rgb(0 0 0 / 25%);
 }
 .pdf-page canvas { display: block; width: 100%; height: 100%; }
+
+.context-menu {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+}
+.context-menu button { border: none; text-align: left; }
+.context-menu button:hover { background: var(--canvas); }
+
+.pdf-area { position: relative; height: 100%; }
+.history {
+  position: absolute;
+  inset: 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+.history-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.history-scope { overflow-wrap: anywhere; }
+.toggle { display: inline-flex; }
+.toggle button { border-radius: 0; }
+.toggle button:first-child { border-radius: 5px 0 0 5px; }
+.toggle button:last-child { border-radius: 0 5px 5px 0; margin-left: -1px; }
+.toggle button[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.history-restored { display: flex; align-items: center; gap: 8px; }
+.history-restored button { color: #1f2328; background: #fff; }
+.history-body { display: flex; flex: 1; min-height: 0; }
+.history-detail { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.history-detail-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+.history-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.file-status { color: var(--muted); font-size: 11px; }
+.file-status.A { color: var(--success); }
+.file-status.D { color: var(--error); }
+.history-diff { flex: 1; min-height: 0; }
+.history-diff .cm-editor { height: 100%; }
+.history-diff .cm-scroller { font-family: 'Cascadia Mono', Consolas, monospace; }
+.history-list {
+  width: 40%;
+  max-width: 300px;
+  overflow: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--border);
+}
+.history-day { border-bottom: 1px solid var(--border); }
+.day-header, .snapshot {
+  width: 100%;
+  border: none !important;
+  border-radius: 0 !important;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.day-header { padding: 6px 8px; background: none; }
+.day-header:disabled { opacity: 1; }
+.snapshot {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 5px 8px 5px 22px;
+  background: var(--bg);
+  border-top: 1px solid var(--border) !important;
+}
+.snapshot.labelled { border-left: 4px solid #d99a00 !important; padding-left: 18px; }
+.snapshot.selected { background: var(--canvas); }
+.label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  color: #1f2328;
+  background: #ffe08a;
+  border-radius: 10px;
+  font-weight: 600;
+}
+.label-chip button { padding: 0 2px; color: inherit; background: none; border: none; }
 
 .project-page { min-height: 100%; overflow: auto; }
 :root[data-theme='dark'] .project-page { background: var(--panel); }

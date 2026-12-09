@@ -8,6 +8,8 @@ export interface Settings {
   stopOnFirstError: boolean;
   /** 0 = no limit. */
   timeLimitSec: number;
+  /** Quiet time after which a history snapshot is taken. */
+  historyIdleMinutes: number;
 }
 
 interface Props {
@@ -22,6 +24,8 @@ interface Props {
   onCompile(): void;
   onStop(): void;
   onToggleSidebar(): void;
+  historyOpen: boolean;
+  onToggleHistory(): void;
 }
 
 const ENGINES: Record<Compiler, string> = {
@@ -93,7 +97,7 @@ export function TopBar(props: Props) {
         {props.texFiles.map((file) => <option key={file} value={file}>{file}</option>)}
       </select>
 
-      <button disabled title="File history arrives in Phase 2">History</button>
+      <button aria-pressed={props.historyOpen} onClick={props.onToggleHistory}>History</button>
 
       <details className="settings">
         <summary className="button">
@@ -120,6 +124,16 @@ export function TopBar(props: Props) {
               placeholder="none"
               value={settings.timeLimitSec || ''}
               onChange={(e) => set({ timeLimitSec: Math.max(0, Number(e.target.value) || 0) })}
+            />
+          </label>
+          <label>
+            Snapshot after idle (min)
+            <input
+              type="number"
+              min="1"
+              placeholder="20"
+              value={settings.historyIdleMinutes || ''}
+              onChange={(e) => set({ historyIdleMinutes: Math.max(0, Number(e.target.value) || 0) })}
             />
           </label>
           <label>

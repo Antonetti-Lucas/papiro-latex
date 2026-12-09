@@ -98,11 +98,11 @@ if (!app.requestSingleInstanceLock()) {
       app.quit();
     });
 
-  // Stops any running compile before the process ends.
+  // Stops any running compile and takes the last snapshot before the process ends.
   app.once('will-quit', (event) => {
     if (!server) return;
     event.preventDefault();
-    const timeout = new Promise((resolve) => setTimeout(resolve, 5000));
+    const timeout = new Promise((resolve) => setTimeout(resolve, 15000));
     void Promise.race([server.close(), timeout]).finally(() => app.exit());
   });
 }

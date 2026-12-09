@@ -4,11 +4,12 @@ import { api, ApiError, flattenFiles, type ProjectConfig, type ProjectInfo, type
 import type { Theme } from './App';
 import { CodeEditor, type EditorHandle } from './components/CodeEditor';
 import { useDialog } from './components/Dialog';
+import { HistoryPanel } from './components/HistoryPanel';
 import { PdfPane } from './components/PdfPane';
 import { ProblemsPanel } from './components/ProblemsPanel';
 import { Sidebar } from './components/Sidebar';
 import { TopBar, type Settings } from './components/TopBar';
-import { useCompileEvents } from './useCompile';
+import { useProjectEvents } from './useCompile';
 import { useStored } from './useStored';
 
 /** Extra quiet time after an autosave before auto-compiling. */
@@ -27,13 +28,16 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
     autoCompile: true,
     stopOnFirstError: false,
     timeLimitSec: 0,
+    historyIdleMinutes: 20,
   });
+  /** Open history view; `file` narrows it to one file. */
+  const [history, setHistory] = useState<{ file: string | null } | null>(null);
   const editor = useRef<EditorHandle>(null);
   const autoTimer = useRef<number | undefined>(undefined);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const [ask, dialog] = useDialog();
-  const { state: compileState, fail } = useCompileEvents(projectId);
+  const { state: compileState, fail, historyVersion } = useProjectEvents(projectId, settings.historyIdleMinutes || 20);
 
   const compile = useCallback(async () => {
     clearTimeout(autoTimer.current);
@@ -166,6 +170,23 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
     if (patch.compiler || patch.mainDocument) void compile();
   };
 
+  const restore = async <T,>(action: () => Promise<T>) => {
+    clearTimeout(autoTimer.current);
+    await editor.current?.flush();
+    // So a pending autosave cannot undo the restore.
+    editor.current?.forgetAll();
+    try {
+      return await action();
+    } finally {
+      const files = flattenFiles(await refreshTree());
+      const info = await api.project(projectId);
+      setProject(info);
+      setActive((current) => (current && files.includes(current) ? current : info.config.mainDocument));
+      editor.current?.reload();
+      if (settingsRef.current.autoCompile) void compile();
+    }
+  };
+
   const jump = (file: string, number: number | null) => {
     setActive(file);
     if (number) setLine({ number });
@@ -194,6 +215,8 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
         onCompile={compile}
         onStop={() => void api.stopCompile(projectId)}
         onToggleSidebar={() => setSidebar((open) => !open)}
+        historyOpen={history !== null}
+        onToggleHistory={() => setHistory((open) => (open ? null : { file: null }))}
       />
       {!project.texAvailable && <div className="banner">latexmk was not found. Install TeX Live and restart the server.</div>}
       <div className="workspace-body">
@@ -207,6 +230,7 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
             onRename={renameEntry}
             onDelete={deleteEntry}
             onUpload={upload}
+            onHistory={(node) => setHistory({ file: node.path })}
           />
         )}
         <Group orientation="horizontal" className="panes">
@@ -236,7 +260,22 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
           </Panel>
           <Separator className="divider" />
           <Panel id="pdf" minSize="20%">
-            <PdfPane projectId={projectId} version={compileState.pdfVersion} />
+            {/* History covers the PDF, which stays mounted to keep its place. */}
+            <div className="pdf-area">
+              <PdfPane projectId={projectId} version={compileState.pdfVersion} />
+              {history && (
+                <HistoryPanel
+                  projectId={projectId}
+                  file={history.file}
+                  version={historyVersion}
+                  ask={ask}
+                  flush={async () => editor.current?.flush()}
+                  onRestore={restore}
+                  onShowAll={() => setHistory({ file: null })}
+                  onClose={() => setHistory(null)}
+                />
+              )}
+            </div>
           </Panel>
         </Group>
       </div>

@@ -38,6 +38,26 @@ export interface CompileResult {
 
 export type FileContent = { kind: 'text' | 'not-utf8'; content: string } | { kind: 'binary' };
 
+export interface Label {
+  slug: string;
+  text: string;
+}
+
+export interface ChangedFile {
+  path: string;
+  oldPath?: string;
+  status: 'A' | 'M' | 'D' | 'R';
+}
+
+export interface Snapshot {
+  hash: string;
+  parent: string | null;
+  time: number;
+  message: string;
+  files: ChangedFile[];
+  labels: Label[];
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -85,6 +105,28 @@ export const api = {
   pdfUrl: (id: string, version: number) => `${base(id)}/pdf?v=${version}`,
   downloadUrl: (id: string) => `${base(id)}/pdf?download=1`,
   logUrl: (id: string) => `${base(id)}/log`,
+  history: (id: string, path: string | null) =>
+    request<{ available: true; snapshots: Snapshot[] } | { available: false; reason: string }>(
+      `${base(id)}/history${path ? `?${query({ path })}` : ''}`,
+    ),
+  /** A file in a snapshot; `before` is filled in when the parent snapshot is given. */
+  historyFile: (id: string, commit: string, file: ChangedFile, parent: string | null) =>
+    request<{ before: FileContent | null; after: FileContent | null }>(
+      `${base(id)}/history/file?${query({
+        commit,
+        path: file.path,
+        ...(file.oldPath ? { oldPath: file.oldPath } : {}),
+        ...(parent ? { parent } : {}),
+      })}`,
+    ),
+  /** Without `file`, restores the whole project. */
+  restore: (id: string, commit: string, file?: { from: string; to: string }) =>
+    request<{ before: string; changed: boolean }>(`${base(id)}/history/restore`, 'POST', { commit, ...file }),
+  addLabel: (id: string, text: string, commit?: string) =>
+    request<Label>(`${base(id)}/labels`, 'POST', { text, commit }),
+  renameLabel: (id: string, slug: string, text: string) =>
+    request<Label>(`${base(id)}/labels/${encodeURIComponent(slug)}`, 'PATCH', { text }),
+  deleteLabel: (id: string, slug: string) => request(`${base(id)}/labels/${encodeURIComponent(slug)}`, 'DELETE'),
 };
 
 export function flattenFiles(nodes: TreeNode[]): string[] {

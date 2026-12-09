@@ -1,20 +1,24 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
-import { api, ApiError, flattenFiles, type ProjectConfig, type ProjectInfo, type TreeNode } from './api';
+import { api, ApiError, flattenFiles, type Problem, type ProjectConfig, type ProjectInfo, type TreeNode } from './api';
 import type { Theme } from './App';
-import { CodeEditor, type EditorHandle } from './components/CodeEditor';
+import { CodeEditor, type EditorHandle, type Marker } from './components/CodeEditor';
 import { useDialog } from './components/Dialog';
+import { EditorToolbar } from './components/EditorToolbar';
 import { ExportDialog } from './components/ExportDialog';
 import { HistoryPanel } from './components/HistoryPanel';
-import { PdfPane } from './components/PdfPane';
+import { PdfPane, type PdfHandle } from './components/PdfPane';
 import { ProblemsPanel } from './components/ProblemsPanel';
 import { Sidebar } from './components/Sidebar';
 import { TopBar, type Settings } from './components/TopBar';
 import { useProjectEvents } from './useCompile';
+import { useProjectIndex } from './useProjectIndex';
 import { useStored } from './useStored';
 
 /** Extra quiet time after an autosave before auto-compiling. */
 const AUTO_COMPILE_MS = 800;
+/** Files the editing toolbar applies to. */
+const TOOLBAR_FILES = /\.(tex|sty|cls|ltx)$/i;
 
 export function Workspace({ projectId, theme }: { projectId: string; theme: Theme }) {
   const [project, setProject] = useState<ProjectInfo | null>(null);
@@ -30,17 +34,30 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
     stopOnFirstError: false,
     timeLimitSec: 0,
     historyIdleMinutes: 20,
+    toolbar: true,
   });
   /** Open history view; `file` narrows it to one file. */
   const [history, setHistory] = useState<{ file: string | null } | null>(null);
   /** Open export dialog; `snapshot` exports that version instead of the current files. */
   const [exporting, setExporting] = useState<{ snapshot?: { commit: string; when: string } } | null>(null);
   const editor = useRef<EditorHandle>(null);
+  const pdf = useRef<PdfHandle>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimer = useRef<number | undefined>(undefined);
   const autoTimer = useRef<number | undefined>(undefined);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
   const [ask, dialog] = useDialog();
   const { state: compileState, fail, historyVersion } = useProjectEvents(projectId, settings.historyIdleMinutes || 20);
+  const index = useProjectIndex(projectId);
+  const files = useMemo(() => flattenFiles(tree), [tree]);
+  const mainDocument = project?.config.mainDocument ?? 'main.tex';
+
+  const showNotice = useCallback((message: string) => {
+    setNotice(message);
+    clearTimeout(noticeTimer.current);
+    noticeTimer.current = window.setTimeout(() => setNotice(null), 5000);
+  }, []);
 
   const compile = useCallback(async () => {
     clearTimeout(autoTimer.current);
@@ -58,8 +75,10 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
   const refreshTree = useCallback(async () => {
     const next = await api.tree(projectId);
     setTree(next);
+    // Files came or went, so labels and citation keys may have too.
+    index.refresh();
     return next;
-  }, [projectId]);
+  }, [projectId, index]);
 
   const opened = useRef(false);
   useEffect(() => {
@@ -86,7 +105,10 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
     })().catch((error) => setLoadError((error as Error).message));
   }, [projectId, ask, compile, refreshTree]);
 
-  useEffect(() => () => clearTimeout(autoTimer.current), []);
+  useEffect(() => () => {
+    clearTimeout(autoTimer.current);
+    clearTimeout(noticeTimer.current);
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -189,11 +211,55 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
       if (settingsRef.current.autoCompile) void compile();
     }
   };
+  // (index.refresh is called by refreshTree above.)
 
-  const jump = (file: string, number: number | null) => {
+  const jump = useCallback((file: string, number: number | null) => {
     setActive(file);
     if (number) setLine({ number });
-  };
+  }, []);
+
+  /** Editor to PDF: scrolls to the cursor's line and flashes it. */
+  const syncToPdf = useCallback(async () => {
+    const at = editor.current?.cursor();
+    if (!at) return;
+    try {
+      await editor.current?.flush();
+      // The history view covers the PDF.
+      setHistory(null);
+      const { page, rects } = await api.synctexView(projectId, at.file, at.line, at.column);
+      pdf.current?.reveal(page, rects);
+    } catch (error) {
+      showNotice((error as Error).message);
+    }
+  }, [projectId, showNotice]);
+
+  /** PDF to editor: a click opens the source line behind it. */
+  const syncToSource = useCallback(
+    async (page: number, x: number, y: number) => {
+      try {
+        const target = await api.synctexEdit(projectId, page, x, y);
+        jump(target.file, target.line);
+      } catch (error) {
+        showNotice((error as Error).message);
+      }
+    },
+    [projectId, jump, showNotice],
+  );
+
+  // Compile messages for the open file, shown in the editor's margin.
+  const markers = useMemo<Marker[]>(() => {
+    if (!active) return [];
+    const here = (p: Problem) => p.file === active && p.line !== null;
+    return [
+      ...compileState.errors.filter(here).map((p) => ({ line: p.line!, severity: 'error' as const, message: p.message })),
+      ...compileState.entries
+        .filter((e) => e.severity !== 'error' && here(e))
+        .map((e) => ({ line: e.line!, severity: e.severity, message: e.message })),
+      ...compileState.warnings
+        .filter(here)
+        .map((p) => ({ line: p.line!, severity: 'warning' as const, message: `Overleaf: ${p.message}` })),
+    ];
+  }, [active, compileState.errors, compileState.entries, compileState.warnings]);
 
   if (loadError) {
     return (
@@ -223,6 +289,7 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
         onExport={() => setExporting({})}
       />
       {!project.texAvailable && <div className="banner">latexmk was not found. Install TeX Live and restart the server.</div>}
+      {notice && <div className="banner" role="status">{notice}</div>}
       <div className="workspace-body">
         {sidebar && (
           <Sidebar
@@ -240,13 +307,27 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
         <Group orientation="horizontal" className="panes">
           <Panel id="editor" defaultSize="50%" minSize="20%">
             <div className="editor-column">
+              {settings.toolbar !== false && active && TOOLBAR_FILES.test(active) && (
+                <EditorToolbar
+                  projectId={projectId}
+                  editor={editor}
+                  files={files}
+                  mainDocument={mainDocument}
+                  onSyncToPdf={syncToPdf}
+                  onUpload={(chosen) => void upload('', chosen)}
+                />
+              )}
               <CodeEditor
                 ref={editor}
                 projectId={projectId}
                 path={active}
                 line={line}
+                markers={markers}
+                completionData={() => ({ index: index.get(), files, mainDocument })}
+                onSyncToPdf={syncToPdf}
                 onEdit={() => clearTimeout(autoTimer.current)}
                 onSaved={() => {
+                  index.refresh();
                   clearTimeout(autoTimer.current);
                   if (settingsRef.current.autoCompile) autoTimer.current = window.setTimeout(compile, AUTO_COMPILE_MS);
                 }}
@@ -255,6 +336,7 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
               <ProblemsPanel
                 projectId={projectId}
                 errors={compileState.errors}
+                entries={compileState.entries}
                 warnings={compileState.warnings}
                 open={problemsOpen}
                 onToggle={() => setProblemsOpen((open) => !open)}
@@ -266,7 +348,7 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
           <Panel id="pdf" minSize="20%">
             {/* History covers the PDF, which stays mounted to keep its place. */}
             <div className="pdf-area">
-              <PdfPane projectId={projectId} version={compileState.pdfVersion} />
+              <PdfPane ref={pdf} projectId={projectId} version={compileState.pdfVersion} onSyncClick={syncToSource} />
               {history && (
                 <HistoryPanel
                   projectId={projectId}

@@ -1,0 +1,6 @@
+{
+  "title": "CV / résumé",
+  "description": "A one-page curriculum vitae with sections for experience, education and skills.",
+  "compiler": "pdflatex",
+  "mainDocument": "main.tex"
+}

@@ -1,0 +1,6 @@
+{
+  "title": "IEEE conference paper",
+  "description": "Two-column paper with the IEEEtran class and a BibTeX bibliography.",
+  "compiler": "pdflatex",
+  "mainDocument": "main.tex"
+}

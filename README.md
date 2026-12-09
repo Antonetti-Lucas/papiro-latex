@@ -7,6 +7,11 @@ A LaTeX editor for Windows that works offline and has no compile time limit.
 - Editor and PDF side by side, with a collapsible file list
 - Compiles with the same `latexmk` command Overleaf uses (pdfLaTeX, LaTeX, XeLaTeX, LuaLaTeX)
 - Autosave, auto-compile, and errors that jump to their line
+- Click the PDF to jump to the source line, and show the cursor's line in the PDF (SyncTeX)
+- Autocomplete for commands, environments, `\ref` labels and `\cite` keys from your `.bib` files
+- A toolbar for formatting, tables, figures and a searchable symbol palette
+- Project templates: article, thesis, Beamer, IEEE conference paper and CV
+- A log panel for errors, warnings and bad boxes, with markers in the editor margin
 - Warnings for things that work on Windows but fail on Overleaf
 - File history with labels, diffs and undoable restores, kept in a git repository inside each project
 - Dark mode
@@ -44,6 +49,8 @@ inside the folder, so only copy in projects from sources you trust.
 | Ctrl+S | Save and compile |
 | Ctrl+Enter | Compile |
 | Ctrl+B | Show or hide the file list |
+| Alt+Enter | Show the cursor's line in the PDF |
+| Click in the PDF | Jump to that line in the editor |
 
 ## Development
 

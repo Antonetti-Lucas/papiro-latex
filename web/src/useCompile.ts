@@ -7,7 +7,7 @@ export interface CompileState extends CompileResult {
   startedAt?: number;
 }
 
-const IDLE: CompileState = { status: 'idle', hasPdf: false, errors: [], warnings: [], pdfVersion: 0 };
+const IDLE: CompileState = { status: 'idle', hasPdf: false, errors: [], warnings: [], entries: [], pdfVersion: 0 };
 
 /**
  * The project's live connection. Keeping it open is also what tells the server
@@ -33,7 +33,10 @@ export function useProjectEvents(projectId: string, idleMinutes: number) {
         return { ...previous, status: 'running', compileId: result.compileId, startedAt: Date.now() };
       }
       // A cancelled run has nothing new to say about the document.
-      const kept = result.status === 'cancelled' ? { errors: previous.errors, warnings: previous.warnings } : {};
+      const kept =
+        result.status === 'cancelled'
+          ? { errors: previous.errors, warnings: previous.warnings, entries: previous.entries }
+          : {};
       const reload = result.hasPdf && result.status !== 'cancelled';
       const pdfVersion = reload || (result.hasPdf && !previous.hasPdf) ? Date.now() : previous.pdfVersion;
       return { ...previous, ...result, ...kept, pdfVersion };
@@ -59,7 +62,7 @@ export function useProjectEvents(projectId: string, idleMinutes: number) {
       socket.onmessage = (message) => {
         const event = JSON.parse(message.data);
         if (event.projectId !== projectId) return;
-        if (event.type === 'compile:start') apply({ ...event, status: 'running', hasPdf: false, errors: [], warnings: [] });
+        if (event.type === 'compile:start') apply({ ...event, status: 'running', hasPdf: false, errors: [], warnings: [], entries: [] });
         if (event.type === 'compile:done') apply(event);
         if (event.type === 'history:changed') setHistoryVersion((v) => v + 1);
       };
@@ -77,7 +80,12 @@ export function useProjectEvents(projectId: string, idleMinutes: number) {
   }, [projectId, apply]);
 
   const fail = useCallback((message: string) => {
-    setState((previous) => ({ ...previous, status: 'failed', errors: [{ file: null, line: null, message }] }));
+    setState((previous) => ({
+      ...previous,
+      status: 'failed',
+      errors: [{ file: null, line: null, message }],
+      entries: [],
+    }));
   }, []);
 
   return { state, fail, historyVersion };

@@ -10,6 +10,8 @@ export interface Settings {
   timeLimitSec: number;
   /** Quiet time after which a history snapshot is taken. */
   historyIdleMinutes: number;
+  /** Show the editing toolbar above the editor (on unless set to false). */
+  toolbar?: boolean;
 }
 
 interface Props {
@@ -109,6 +111,10 @@ export function TopBar(props: Props) {
           <label>
             <input type="checkbox" checked={props.theme.dark} onChange={(e) => props.theme.setDark(e.target.checked)} />
             Dark mode
+          </label>
+          <label>
+            <input type="checkbox" checked={settings.toolbar !== false} onChange={(e) => set({ toolbar: e.target.checked })} />
+            Editing toolbar
           </label>
           <label>
             <input

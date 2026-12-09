@@ -1,0 +1,58 @@
+\documentclass[aspectratio=169]{beamer}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath}
+\usepackage{graphicx}
+
+\usetheme{Madrid}
+\usecolortheme{default}
+
+\title{Title of the Talk}
+\subtitle{A subtitle}
+\author{Your Name}
+\institute{University}
+\date{\today}
+
+\begin{document}
+
+\begin{frame}
+  \titlepage
+\end{frame}
+
+\begin{frame}{Outline}
+  \tableofcontents
+\end{frame}
+
+\section{Motivation}
+\begin{frame}{Why this matters}
+  \begin{itemize}
+    \item<1-> The first point.
+    \item<2-> The second point, which appears on the next click.
+    \item<3-> The third point.
+  \end{itemize}
+\end{frame}
+
+\section{Method}
+\begin{frame}{Two columns}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{block}{A result}
+        \[ e^{i\pi} + 1 = 0 \]
+      \end{block}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \includegraphics[width=\linewidth]{example-image-a}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\section{Summary}
+\begin{frame}{Summary}
+  \begin{itemize}
+    \item What was done.
+    \item What it shows.
+  \end{itemize}
+  \centering Thank you!
+\end{frame}
+
+\end{document}

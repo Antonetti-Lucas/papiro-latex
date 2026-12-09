@@ -1,7 +1,7 @@
 import * as pdfjs from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { api } from '../api';
+import { memo, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { api, type PdfRect } from '../api';
 import { useStored } from '../useStored';
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl;
@@ -70,8 +70,26 @@ const PdfPage = memo(function PdfPage(props: {
   return <div className="pdf-page" data-page={number} ref={ref} style={{ width: width * scale, height: height * scale }} />;
 });
 
-export function PdfPane({ projectId, version }: { projectId: string; version: number }) {
+export interface PdfHandle {
+  /** Scrolls to boxes on a page (PDF points from the top-left) and flashes them. */
+  reveal(page: number, rects: PdfRect[]): void;
+}
+
+interface Props {
+  projectId: string;
+  version: number;
+  ref: Ref<PdfHandle>;
+  /** A click at a point of a page, in PDF points from the page's top-left corner. */
+  onSyncClick(page: number, x: number, y: number): void;
+}
+
+/** A moving of the pointer further than this is a drag, not a click. */
+const CLICK_SLOP = 5;
+
+export function PdfPane({ projectId, version, ref, onSyncClick }: Props) {
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const [flash, setFlash] = useState<{ id: number; boxes: { left: number; top: number; width: number; height: number }[] } | null>(null);
+  const pressed = useRef<{ x: number; y: number } | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [paneWidth, setPaneWidth] = useState(0);
   const [zoom, setZoom] = useStored<number | 'fit'>('zoom', 'fit');
@@ -136,6 +154,40 @@ export function PdfPane({ projectId, version }: { projectId: string; version: nu
     previousScale.current = scale;
   }, [scale]);
 
+  useImperativeHandle(ref, () => ({
+    reveal(page, rects) {
+      const pageElement = scroller?.querySelector<HTMLElement>(`[data-page="${page}"]`);
+      if (!scroller || !pageElement || rects.length === 0) return;
+      // Boxes are a little larger than the text so thin lines stay visible.
+      const boxes = rects.map((r) => ({
+        left: pageElement.offsetLeft + r.x * scale - 2,
+        top: pageElement.offsetTop + r.y * scale - 2,
+        width: r.width * scale + 4,
+        height: Math.max(r.height * scale, 8) + 4,
+      }));
+      const top = Math.min(...boxes.map((b) => b.top));
+      // An instant jump: the flash shows where it landed, and smooth scrolling can stall in embedded views.
+      scroller.scrollTo({ top: Math.max(0, top - scroller.clientHeight / 3) });
+      setFlash({ id: Date.now(), boxes });
+    },
+  }));
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(null), 1800);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
+  const jumpToSource = (event: React.MouseEvent) => {
+    const start = pressed.current;
+    // Dragging scrolls or selects; only a click jumps.
+    if (start && Math.hypot(event.clientX - start.x, event.clientY - start.y) > CLICK_SLOP) return;
+    const pageElement = (event.target as HTMLElement).closest<HTMLElement>('.pdf-page');
+    if (!pageElement) return;
+    const box = pageElement.getBoundingClientRect();
+    onSyncClick(Number(pageElement.dataset.page), (event.clientX - box.left) / scale, (event.clientY - box.top) / scale);
+  };
+
   return (
     <div className="pdf">
       <div className="pdf-toolbar">
@@ -148,12 +200,19 @@ export function PdfPane({ projectId, version }: { projectId: string; version: nu
         {loaded && <a className="button" href={api.downloadUrl(projectId)} download>Download</a>}
       </div>
       {error && <div className="banner">Could not show the PDF: {error}</div>}
-      <div className="pdf-scroll" ref={setScroller}>
+      <div
+        className="pdf-scroll"
+        ref={setScroller}
+        title="Click to jump to the source"
+        onPointerDown={(event) => (pressed.current = { x: event.clientX, y: event.clientY })}
+        onClick={jumpToSource}
+      >
         {!loaded && <div className="placeholder">No PDF yet</div>}
         {loaded && scroller &&
           loaded.sizes.map((size, index) => (
             <PdfPage key={index} pdf={loaded.pdf} number={index + 1} scale={scale} root={scroller} {...size} />
           ))}
+        {flash?.boxes.map((box, i) => <div key={`${flash.id}-${i}`} className="sync-highlight" style={box} />)}
       </div>
     </div>
   );

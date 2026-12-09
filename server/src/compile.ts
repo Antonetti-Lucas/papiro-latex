@@ -1,7 +1,7 @@
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
-import { parseLog, type LogError } from './logParser';
+import { parseLog, parseLogEntries, type LogEntry, type LogError } from './logParser';
 import { checkParity } from './parity';
 import { HttpError, resolveUserPath } from './paths';
 import type { Compiler, ProjectConfig } from './projects';
@@ -28,7 +28,10 @@ export interface CompileResult {
   durationMs: number;
   hasPdf: boolean;
   errors: LogError[];
+  /** Overleaf-parity warnings. */
   warnings: LogError[];
+  /** Everything from the TeX log: errors, warnings and bad boxes. */
+  entries: LogEntry[];
 }
 
 export type CompileEvent =
@@ -148,7 +151,7 @@ export class CompileManager {
 
     this.results.set(projectId, {
       compileId, status: 'running', ok: false, durationMs: 0,
-      hasPdf: this.hasPdf(dir), errors: [], warnings: [],
+      hasPdf: this.hasPdf(dir), errors: [], warnings: [], entries: [],
     });
     this.emit({ type: 'compile:start', projectId, compileId });
 
@@ -164,7 +167,7 @@ export class CompileManager {
       } catch (error) {
         const failed: CompileResult = {
           compileId, status: 'failed', ok: false, durationMs: Date.now() - startedAt, hasPdf: this.hasPdf(dir),
-          errors: [{ file: null, line: null, message: (error as Error).message }], warnings: [],
+          errors: [{ file: null, line: null, message: (error as Error).message }], warnings: [], entries: [],
         };
         this.results.set(projectId, failed);
         this.emit({ type: 'compile:done', projectId, ...failed });
@@ -200,7 +203,7 @@ export class CompileManager {
       const errors = job.reason === 'timeout'
         ? [{ file: null, line: null, message: 'Stopped: the compile time limit in Settings was reached' }]
         : [];
-      return { status: job.reason, ok: false, hasPdf: this.hasPdf(dir), errors, warnings: [] };
+      return { status: job.reason, ok: false, hasPdf: this.hasPdf(dir), errors, warnings: [], entries: [] };
     }
 
     // The preview is a copy, so a compile in progress never serves a half-written PDF.
@@ -215,7 +218,25 @@ export class CompileManager {
       errors.push({ file: null, line: null, message: tail || `latexmk exited with code ${code}` });
     }
     const warnings = await checkParity(dir, main).catch(() => []);
-    return { status: ok ? ('success' as const) : ('failed' as const), ok, hasPdf: this.hasPdf(dir), errors, warnings };
+    const entries: LogEntry[] = [
+      ...errors.map((e) => ({ ...e, severity: 'error' as const })),
+      ...this.locateEntries(parseLogEntries(log), dir, main),
+    ];
+    return {
+      status: ok ? ('success' as const) : ('failed' as const), ok, hasPdf: this.hasPdf(dir), errors, warnings, entries,
+    };
+  }
+
+  /** Like locate, but entries from outside the project keep their message and lose the position. */
+  private locateEntries(entries: LogEntry[], dir: string, main: string): LogEntry[] {
+    const mainDir = path.dirname(path.join(dir, main));
+    return entries.map((entry) => {
+      if (!entry.file) return entry;
+      const abs = path.resolve(mainDir, entry.file);
+      const rel = path.relative(dir, abs);
+      const inside = !rel.startsWith('..') && !path.isAbsolute(rel) && existsSync(abs);
+      return inside ? { ...entry, file: rel.split(path.sep).join('/') } : { ...entry, file: null, line: null };
+    });
   }
 
   /** Log paths are relative to the main document's folder (latexmk -cd). */

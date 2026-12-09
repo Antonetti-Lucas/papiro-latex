@@ -1,0 +1,46 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=1.8cm]{geometry}
+\usepackage{enumitem}
+\usepackage{titlesec}
+\usepackage[hidelinks]{hyperref}
+
+\pagestyle{empty}
+\setlength{\parindent}{0pt}
+\setlist[itemize]{leftmargin=1.2em, itemsep=1pt, topsep=2pt}
+\titleformat{\section}{\large\scshape}{}{0em}{}[\titlerule]
+\titlespacing*{\section}{0pt}{12pt}{6pt}
+
+% \entry{title}{place}{dates}
+\newcommand{\entry}[3]{\textbf{#1}, #2 \hfill #3\par}
+
+\begin{document}
+
+\begin{center}
+  {\huge\bfseries Your Name}\\[4pt]
+  City, Country \;|\; \href{mailto:you@example.org}{you@example.org} \;|\; +00 000 000 000
+\end{center}
+
+\section{Experience}
+\entry{Job title}{Employer}{2022 -- present}
+\begin{itemize}
+  \item What you did and what it achieved.
+  \item Another accomplishment, with a number if you have one.
+\end{itemize}
+\entry{Earlier job title}{Employer}{2019 -- 2022}
+\begin{itemize}
+  \item A responsibility.
+\end{itemize}
+
+\section{Education}
+\entry{Degree, Subject}{University}{2015 -- 2019}
+
+\section{Skills}
+\begin{description}[leftmargin=7em, style=sameline, itemsep=1pt]
+  \item[Languages] English, Portuguese
+  \item[Tools] \LaTeX, Git, Python
+\end{description}
+
+\end{document}

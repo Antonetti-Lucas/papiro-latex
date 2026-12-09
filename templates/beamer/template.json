@@ -1,0 +1,6 @@
+{
+  "title": "Beamer presentation",
+  "description": "Slides with a title frame, outline, columns, a block and math.",
+  "compiler": "pdflatex",
+  "mainDocument": "main.tex"
+}

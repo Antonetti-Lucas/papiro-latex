@@ -1,0 +1,6 @@
+{
+  "title": "Thesis",
+  "description": "A report with a title page, abstract, contents, chapters in their own files and a bibliography (biblatex).",
+  "compiler": "pdflatex",
+  "mainDocument": "main.tex"
+}

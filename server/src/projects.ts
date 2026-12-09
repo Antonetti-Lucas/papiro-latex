@@ -56,11 +56,25 @@ export async function newProjectDir(workspace: string, name: unknown) {
   return { id, abs };
 }
 
-export async function createProject(workspace: string, name: unknown, template: string, texYear: string) {
+/** Name of the file in each template folder that describes it; it is not copied into projects. */
+export const TEMPLATE_INFO = 'template.json';
+
+export async function createProject(
+  workspace: string,
+  name: unknown,
+  template: string,
+  texYear: string,
+  settings: { compiler?: Compiler; mainDocument?: string } = {},
+) {
   const { id, abs } = await newProjectDir(workspace, name);
-  await fs.cp(template, abs, { recursive: true });
+  await fs.cp(template, abs, { recursive: true, filter: (source) => path.basename(source) !== TEMPLATE_INFO });
   // Written here by the user, so shell escape is allowed from the start.
-  await writeConfig(abs, { compiler: 'pdflatex', mainDocument: 'main.tex', texliveVersion: texYear, trusted: true });
+  await writeConfig(abs, {
+    compiler: settings.compiler ?? 'pdflatex',
+    mainDocument: settings.mainDocument ?? 'main.tex',
+    texliveVersion: texYear,
+    trusted: true,
+  });
   return id;
 }
 

@@ -1,0 +1,47 @@
+\documentclass[12pt,a4paper,oneside]{report}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage[backend=biber,style=numeric,sorting=nyt]{biblatex}
+\usepackage[hidelinks]{hyperref}
+\usepackage{cleveref}
+
+\addbibresource{refs.bib}
+
+\title{Title of the Thesis}
+\author{Your Name}
+\date{\today}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{3cm}
+  {\Huge\bfseries Title of the Thesis\par}
+  \vspace{1.5cm}
+  {\Large Your Name\par}
+  \vspace{1cm}
+  {\large Department, University\par}
+  \vfill
+  {\large \today\par}
+\end{titlepage}
+
+\begin{abstract}
+  Summarize the problem, the method and the main result in a few sentences.
+\end{abstract}
+
+\tableofcontents
+\listoffigures
+\listoftables
+
+\include{chapters/introduction}
+\include{chapters/background}
+\include{chapters/conclusion}
+
+\printbibliography[heading=bibintoc]
+
+\end{document}

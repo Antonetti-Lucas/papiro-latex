@@ -1,0 +1,6 @@
+{
+  "title": "Article",
+  "description": "A short article: title, sections and math.",
+  "compiler": "pdflatex",
+  "mainDocument": "main.tex"
+}

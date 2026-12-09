@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, ApiError } from './api';
+import { api, ApiError, type TemplateSummary } from './api';
 import { useDialog } from './components/Dialog';
 import { useStored } from './useStored';
 import { Workspace } from './Workspace';
@@ -19,6 +19,8 @@ const openProject = (id: string) => (location.hash = `/p/${encodeURIComponent(id
 function ProjectList({ theme }: { theme: Theme }) {
   const [projects, setProjects] = useState<{ id: string }[] | null>(null);
   const [name, setName] = useState('');
+  const [templates, setTemplates] = useState<TemplateSummary[]>([]);
+  const [template, setTemplate] = useState('article');
   const [error, setError] = useState<string | null>(null);
   const [importing, setImporting] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
@@ -53,6 +55,7 @@ function ProjectList({ theme }: { theme: Theme }) {
 
   useEffect(() => {
     api.projects().then(setProjects).catch((failure) => setError(failure.message));
+    api.templates().then(setTemplates).catch(() => {});
   }, []);
 
   return (
@@ -62,10 +65,15 @@ function ProjectList({ theme }: { theme: Theme }) {
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            api.createProject(name).then(({ id }) => openProject(id)).catch((failure) => setError(failure.message));
+            api.createProject(name, template).then(({ id }) => openProject(id)).catch((failure) => setError(failure.message));
           }}
         >
           <input placeholder="New project name" value={name} onChange={(e) => setName(e.target.value)} />
+          {templates.length > 0 && (
+            <select aria-label="Template" value={template} onChange={(e) => setTemplate(e.target.value)}>
+              {templates.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
+            </select>
+          )}
           <button className="primary" disabled={!name.trim()}>Create</button>
           <button type="button" disabled={importing} onClick={() => picker.current?.click()}>
             {importing ? 'Importing…' : 'Import ZIP'}
@@ -83,6 +91,9 @@ function ProjectList({ theme }: { theme: Theme }) {
             }}
           />
         </form>
+        {templates.find((t) => t.id === template)?.description && (
+          <p className="muted template-description">{templates.find((t) => t.id === template)!.description}</p>
+        )}
         {error && <p className="banner">{error}</p>}
         <ul>
           {projects?.map(({ id }) => (

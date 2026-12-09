@@ -7,9 +7,12 @@ import Fastify from 'fastify';
 import { CompileManager, type CompileEvent, type CompileOptions } from './compile';
 import { directorySource, type Source } from './parity';
 import { HttpError, resolveUserPath } from './paths';
+import { buildIndex } from './projectIndex';
 import { createProject, fileTree, listProjects, projectDir, readConfig, updateConfig, type ProjectConfig } from './projects';
 import { SessionManager } from './sessions';
+import { synctexEdit, synctexView } from './synctex';
 import type { TexInstall } from './tex';
+import { findTemplate, listTemplates } from './templates';
 import { buildZip, importProject, isSource, planExport } from './zip';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -34,7 +37,10 @@ export interface AppOptions {
   /** Folder with the built front end; omitted when Vite serves it. */
   webRoot?: string;
   workspace: string;
+  /** The template of a project made without choosing one. */
   template: string;
+  /** Folder of the templates to choose from; defaults to the folder holding `template`. */
+  templatesDir?: string;
   tex: TexInstall;
   /** Browser origins allowed to call the API. */
   origins: string[];
@@ -59,7 +65,8 @@ function describeFile(bytes: Buffer) {
   }
 }
 
-export async function buildApp({ workspace, template, tex, origins, webRoot, idleMs, closeGraceMs }: AppOptions) {
+export async function buildApp({ workspace, template, templatesDir, tex, origins, webRoot, idleMs, closeGraceMs }: AppOptions) {
+  const templates = templatesDir ?? path.dirname(template);
   const app = Fastify({ bodyLimit: 20 * 1024 * 1024 });
   const sockets = new Set<{ send(data: string): void }>();
   const broadcast = (event: CompileEvent | { type: 'history:changed'; projectId: string }) => {
@@ -127,8 +134,16 @@ export async function buildApp({ workspace, template, tex, origins, webRoot, idl
 
   app.get('/api/projects', () => listProjects(workspace));
 
-  app.post<{ Body: { name?: string } }>('/api/projects', async (request, reply) => {
-    const id = await createProject(workspace, request.body?.name, template, tex.year);
+  app.get('/api/templates', async () => {
+    const all = await listTemplates(templates);
+    return all.map(({ id, title, description }) => ({ id, title, description }));
+  });
+
+  app.post<{ Body: { name?: string; template?: string } }>('/api/projects', async (request, reply) => {
+    const chosen = request.body?.template;
+    const from = chosen === undefined ? null : await findTemplate(templates, chosen);
+    const id = await createProject(workspace, request.body?.name, from?.path ?? template, tex.year, from?.info);
+    // The first snapshot: the project exactly as the template made it.
     await history.baseline(id);
     return reply.code(201).send({ id });
   });
@@ -153,6 +168,33 @@ export async function buildApp({ workspace, template, tex, origins, webRoot, idl
     if (request.body?.trusted === true) await history.baseline(request.params.id);
     return config;
   });
+
+  // Labels and citation keys for autocomplete, read from the files on disk.
+  app.get<IdParams>('/api/projects/:id/index', async (request) => buildIndex(await dirOf(request.params.id)));
+
+  app.get<IdParams & { Querystring: { page?: string; x?: string; y?: string } }>(
+    '/api/projects/:id/synctex/edit',
+    async (request) => {
+      const dir = await dirOf(request.params.id);
+      const { page, x, y } = Object.fromEntries(Object.entries(request.query).map(([k, v]) => [k, Number(v)]));
+      if (![page, x, y].every((n) => Number.isFinite(n)) || page! < 1) throw new HttpError(400, 'Invalid position');
+      const config = await readConfig(dir, tex.year);
+      return synctexEdit(tex, dir, config.mainDocument, { page: page!, x: x!, y: y! });
+    },
+  );
+
+  app.get<IdParams & { Querystring: { file?: string; line?: string; column?: string } }>(
+    '/api/projects/:id/synctex/view',
+    async (request) => {
+      const dir = await dirOf(request.params.id);
+      const line = Number(request.query.line);
+      const column = Number(request.query.column ?? 0);
+      if (!Number.isInteger(line) || line < 1 || !Number.isInteger(column) || column < 0) {
+        throw new HttpError(400, 'Invalid position');
+      }
+      return synctexView(tex, dir, { file: String(request.query.file), line, column });
+    },
+  );
 
   app.get<IdParams>('/api/projects/:id/tree', async (request) => fileTree(await dirOf(request.params.id)));
 
@@ -350,7 +392,7 @@ export async function buildApp({ workspace, template, tex, origins, webRoot, idl
 
   app.get<IdParams>('/api/projects/:id/compile', async (request) => {
     const dir = await dirOf(request.params.id);
-    return compiler.result(request.params.id) ?? { status: 'idle', hasPdf: compiler.hasPdf(dir), errors: [], warnings: [] };
+    return compiler.result(request.params.id) ?? { status: 'idle', hasPdf: compiler.hasPdf(dir), errors: [], warnings: [], entries: [] };
   });
 
   app.get<IdParams & { Querystring: { download?: string } }>('/api/projects/:id/pdf', async (request, reply) => {

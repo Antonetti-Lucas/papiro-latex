@@ -19,7 +19,7 @@
  * the code editor and the PDF keep the light colours above.
  */
 :root[data-theme='dark'] :is(
-  .topbar, .sidebar, .pdf-toolbar, .problems, .divider, .project-page, dialog,
+  .topbar, .sidebar, .pdf-toolbar, .editor-toolbar, .problems, .divider, .project-page, dialog,
   .history-header, .history-list, .history-detail-header
 ) {
   color-scheme: dark;
@@ -302,6 +302,97 @@ dialog input { width: 100%; }
 .export-dialog h2 { margin: 0; font-size: 1.15em; }
 .export-warnings { max-height: 35vh; overflow: auto; }
 .export-warnings li { margin-bottom: 4px; overflow-wrap: anywhere; }
+.export-dialog .banner { border: 1px solid var(--border); border-radius: 4px; }
 .export-dialog dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; margin: 0; }
 .export-dialog dt { color: var(--muted); }
 .export-dialog dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+/* Editing toolbar: one slim row above the editor. */
+.editor-toolbar {
+  position: relative;
+  z-index: 6;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--border);
+}
+.editor-toolbar button, .editor-toolbar select { padding: 1px 8px; }
+.editor-toolbar .caret { font-size: 9px; }
+.tool-separator { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--border); }
+/* Menus hang from the toolbar, not their button, so they never overflow a narrow editor. */
+.tool-menu { position: static; }
+.popover {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 4px;
+  z-index: 30;
+  max-width: calc(100% - 8px);
+  padding: 8px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 25%);
+}
+.popover p { margin: 6px 0 0; }
+
+.table-grid { display: grid; gap: 2px; }
+.table-grid button { width: 18px; height: 18px; padding: 0; border-radius: 2px; }
+.table-grid button.on { background: var(--accent); border-color: var(--accent); }
+
+.symbol-palette { display: flex; flex-direction: column; gap: 6px; width: 380px; max-width: 100%; }
+.symbol-palette input { width: 100%; }
+.symbol-scroll { max-height: 320px; overflow: auto; }
+.symbol-scroll h4 { margin: 8px 0 4px; font-size: 11px; font-weight: 600; text-transform: uppercase; color: var(--muted); }
+.symbol-grid { display: flex; flex-wrap: wrap; gap: 3px; }
+.symbol-grid button { min-width: 34px; height: 30px; padding: 0 4px; font-size: 16px; }
+.symbol-hint { min-height: 1.4em; margin: 0 !important; }
+
+.figure-picker { display: flex; flex-direction: column; gap: 6px; width: 300px; max-width: 100%; }
+.figure-picker ul { max-height: 260px; overflow: auto; }
+.figure-picker li button { display: flex; align-items: center; gap: 8px; width: 100%; border: none; text-align: left; }
+.figure-picker li button:hover { background: var(--canvas); }
+.figure-picker img, .figure-picker .thumb {
+  flex: none;
+  width: 40px;
+  height: 30px;
+  object-fit: contain;
+  background: #fff;
+  border: 1px solid var(--border);
+}
+.figure-picker .thumb { display: grid; place-items: center; font-size: 10px; color: #667085; }
+.figure-picker li span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Log panel filters. */
+.log-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 12px 5px; }
+.log-filters button { padding: 0 8px; font-size: 12px; }
+.log-filters button[aria-pressed='false'] { opacity: 0.6; }
+.log-filters .filter-error[aria-pressed='true'] { border-color: var(--error); }
+.log-filters .filter-warning[aria-pressed='true'], .log-filters .filter-overleaf[aria-pressed='true'] { border-color: var(--warning); }
+.warning-count { color: var(--warning); }
+.problems li.badbox button { border-left-color: var(--muted); }
+.problems li.overleaf button { border-left-color: var(--warning); }
+
+/* Where "Show in PDF" landed. */
+.pdf-scroll { position: relative; cursor: crosshair; }
+.sync-highlight {
+  position: absolute;
+  pointer-events: none;
+  background: rgb(255 214 0 / 40%);
+  outline: 2px solid rgb(230 160 0 / 80%);
+  border-radius: 2px;
+  animation: sync-flash 1.8s ease-out forwards;
+}
+@keyframes sync-flash {
+  0%, 55% { opacity: 1; }
+  100% { opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sync-highlight { animation-duration: 1.8s; animation-timing-function: step-end; }
+}
+
+/* Bad boxes mark the margin only. */
+.cm-lintRange-info { background-image: none !important; }
+.template-description { margin: -8px 0 12px; }

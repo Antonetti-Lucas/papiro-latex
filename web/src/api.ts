@@ -27,13 +27,42 @@ export interface Problem {
   message: string;
 }
 
+export type Severity = 'error' | 'warning' | 'badbox';
+
+/** One message from the TeX log. */
+export interface LogEntry extends Problem {
+  severity: Severity;
+}
+
 export interface CompileResult {
   compileId?: number;
   status: 'idle' | 'running' | 'success' | 'failed' | 'cancelled' | 'timeout';
   durationMs?: number;
   hasPdf: boolean;
   errors: Problem[];
+  /** Overleaf-parity warnings. */
   warnings: Problem[];
+  /** Errors, warnings and bad boxes from the TeX log. */
+  entries: LogEntry[];
+}
+
+export interface ProjectIndex {
+  labels: { key: string; file: string; line: number }[];
+  citations: { key: string; type: string; file: string; title?: string; author?: string; year?: string }[];
+}
+
+export interface TemplateSummary {
+  id: string;
+  title: string;
+  description: string;
+}
+
+/** A box on a PDF page in PDF points, measured from the top-left corner. */
+export interface PdfRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 export type FileContent = { kind: 'text' | 'not-utf8'; content: string } | { kind: 'binary' };
@@ -88,7 +117,20 @@ const query = (params: Record<string, string>) => new URLSearchParams(params).to
 
 export const api = {
   projects: () => request<{ id: string; modifiedAt: number }[]>('/api/projects'),
-  createProject: (name: string) => request<{ id: string }>('/api/projects', 'POST', { name }),
+  createProject: (name: string, template?: string) =>
+    request<{ id: string }>('/api/projects', 'POST', { name, template }),
+  templates: () => request<TemplateSummary[]>('/api/templates'),
+  index: (id: string) => request<ProjectIndex>(`${base(id)}/index`),
+  /** The source line behind a point on a page of the compiled PDF. */
+  synctexEdit: (id: string, page: number, x: number, y: number) =>
+    request<{ file: string; line: number; column: number }>(
+      `${base(id)}/synctex/edit?${query({ page: String(page), x: String(x), y: String(y) })}`,
+    ),
+  /** Where a source line is in the compiled PDF. */
+  synctexView: (id: string, file: string, line: number, column: number) =>
+    request<{ page: number; rects: (PdfRect & { page: number })[] }>(
+      `${base(id)}/synctex/view?${query({ file, line: String(line), column: String(column) })}`,
+    ),
   importZip: (name: string, file: File) => {
     const form = new FormData();
     form.append('file', file);

@@ -1,0 +1,164 @@
+{
+  "_format": "Each symbol is [command, glyph, package, search words]. 'math' symbols are only valid in math mode. An empty package means plain LaTeX.",
+  "groups": [
+    {
+      "name": "Greek lowercase",
+      "mode": "math",
+      "symbols": [
+        ["\\alpha", "α", "", "a"], ["\\beta", "β", "", "b"], ["\\gamma", "γ", "", "g"], ["\\delta", "δ", "", "d"],
+        ["\\epsilon", "ϵ", "", "e"], ["\\varepsilon", "ε", "", "e epsilon"], ["\\zeta", "ζ", "", "z"], ["\\eta", "η", "", "e"],
+        ["\\theta", "θ", "", "t"], ["\\vartheta", "ϑ", "", "theta"], ["\\iota", "ι", "", "i"], ["\\kappa", "κ", "", "k"],
+        ["\\lambda", "λ", "", "l"], ["\\mu", "μ", "", "m micro"], ["\\nu", "ν", "", "n"], ["\\xi", "ξ", "", "x"],
+        ["\\pi", "π", "", "p"], ["\\varpi", "ϖ", "", "pi"], ["\\rho", "ρ", "", "r"], ["\\varrho", "ϱ", "", "rho"],
+        ["\\sigma", "σ", "", "s"], ["\\varsigma", "ς", "", "sigma"], ["\\tau", "τ", "", "t"], ["\\upsilon", "υ", "", "u"],
+        ["\\phi", "ϕ", "", "f"], ["\\varphi", "φ", "", "phi f"], ["\\chi", "χ", "", "c"], ["\\psi", "ψ", "", "p"],
+        ["\\omega", "ω", "", "o"]
+      ]
+    },
+    {
+      "name": "Greek uppercase",
+      "mode": "math",
+      "symbols": [
+        ["\\Gamma", "Γ"], ["\\Delta", "Δ", "", "change"], ["\\Theta", "Θ"], ["\\Lambda", "Λ"], ["\\Xi", "Ξ"],
+        ["\\Pi", "Π", "", "product"], ["\\Sigma", "Σ", "", "sum"], ["\\Upsilon", "Υ"], ["\\Phi", "Φ"],
+        ["\\Psi", "Ψ"], ["\\Omega", "Ω", "", "ohm"]
+      ]
+    },
+    {
+      "name": "Operators",
+      "mode": "math",
+      "symbols": [
+        ["\\pm", "±", "", "plus minus"], ["\\mp", "∓", "", "minus plus"], ["\\times", "×", "", "multiply cross"],
+        ["\\div", "÷", "", "divide"], ["\\cdot", "·", "", "dot multiply"], ["\\ast", "∗", "", "asterisk star"],
+        ["\\star", "⋆"], ["\\circ", "∘", "", "compose ring"], ["\\bullet", "•"], ["\\oplus", "⊕", "", "xor direct sum"],
+        ["\\ominus", "⊖"], ["\\otimes", "⊗", "", "tensor"], ["\\oslash", "⊘"], ["\\odot", "⊙"],
+        ["\\dagger", "†"], ["\\ddagger", "‡"], ["\\amalg", "⨿", "", "coproduct"], ["\\wedge", "∧", "", "and"],
+        ["\\vee", "∨", "", "or"], ["\\cap", "∩", "", "intersection"], ["\\cup", "∪", "", "union"],
+        ["\\uplus", "⊎"], ["\\sqcap", "⊓"], ["\\sqcup", "⊔"], ["\\setminus", "∖", "", "minus difference"],
+        ["\\wr", "≀"], ["\\diamond", "⋄"], ["\\triangleleft", "◁"], ["\\triangleright", "▷"],
+        ["\\bigtriangleup", "△"], ["\\bigtriangledown", "▽"], ["\\boxplus", "⊞", "amssymb"], ["\\boxtimes", "⊠", "amssymb"],
+        ["\\rtimes", "⋊", "amssymb"], ["\\ltimes", "⋉", "amssymb"], ["\\dotplus", "∔", "amssymb"],
+        ["\\barwedge", "⊼", "amssymb", "nand"], ["\\veebar", "⊻", "amssymb", "xor"], ["\\circledast", "⊛", "amssymb"]
+      ]
+    },
+    {
+      "name": "Relations",
+      "mode": "math",
+      "symbols": [
+        ["\\leq", "≤", "", "less than or equal le"], ["\\geq", "≥", "", "greater than or equal ge"], ["\\neq", "≠", "", "not equal ne"],
+        ["\\approx", "≈", "", "approximately"], ["\\equiv", "≡", "", "congruent identical"], ["\\sim", "∼", "", "similar tilde"],
+        ["\\simeq", "≃"], ["\\cong", "≅", "", "congruent isomorphic"], ["\\propto", "∝", "", "proportional"],
+        ["\\ll", "≪", "", "much less"], ["\\gg", "≫", "", "much greater"], ["\\prec", "≺"], ["\\succ", "≻"],
+        ["\\preceq", "⪯"], ["\\succeq", "⪰"], ["\\doteq", "≐"], ["\\asymp", "≍"], ["\\bowtie", "⋈", "", "join"],
+        ["\\models", "⊨", "", "entails"], ["\\vdash", "⊢", "", "proves turnstile"], ["\\dashv", "⊣"],
+        ["\\perp", "⊥", "", "perpendicular bottom"], ["\\parallel", "∥"], ["\\mid", "∣", "", "divides"],
+        ["\\nmid", "∤", "amssymb", "does not divide"], ["\\lesssim", "≲", "amssymb"], ["\\gtrsim", "≳", "amssymb"],
+        ["\\leqslant", "⩽", "amssymb"], ["\\geqslant", "⩾", "amssymb"], ["\\nleq", "≰", "amssymb"], ["\\ngeq", "≱", "amssymb"],
+        ["\\lneq", "⪇", "amssymb"], ["\\gneq", "⪈", "amssymb"], ["\\approxeq", "≊", "amssymb"], ["\\backsim", "∽", "amssymb"],
+        ["\\therefore", "∴", "amssymb"], ["\\because", "∵", "amssymb"], ["\\vDash", "⊨", "amssymb"], ["\\Vdash", "⊩", "amssymb"],
+        ["\\triangleq", "≜", "amssymb", "defined as"], ["\\coloneqq", "≔", "mathtools", "assign define"]
+      ]
+    },
+    {
+      "name": "Arrows",
+      "mode": "math",
+      "symbols": [
+        ["\\leftarrow", "←", "", "gets"], ["\\rightarrow", "→", "", "to"], ["\\to", "→"], ["\\leftrightarrow", "↔"],
+        ["\\Leftarrow", "⇐"], ["\\Rightarrow", "⇒", "", "implies"], ["\\Leftrightarrow", "⇔", "", "iff equivalent"],
+        ["\\longleftarrow", "⟵"], ["\\longrightarrow", "⟶"], ["\\longleftrightarrow", "⟷"],
+        ["\\Longleftarrow", "⟸"], ["\\Longrightarrow", "⟹"], ["\\Longleftrightarrow", "⟺"],
+        ["\\mapsto", "↦", "", "maps to"], ["\\longmapsto", "⟼"], ["\\hookrightarrow", "↪", "", "inclusion"],
+        ["\\hookleftarrow", "↩"], ["\\uparrow", "↑"], ["\\downarrow", "↓"], ["\\updownarrow", "↕"],
+        ["\\Uparrow", "⇑"], ["\\Downarrow", "⇓"], ["\\Updownarrow", "⇕"], ["\\nearrow", "↗"], ["\\searrow", "↘"],
+        ["\\swarrow", "↙"], ["\\nwarrow", "↖"], ["\\leftharpoonup", "↼"], ["\\leftharpoondown", "↽"],
+        ["\\rightharpoonup", "⇀"], ["\\rightharpoondown", "⇁"], ["\\rightleftharpoons", "⇌", "", "equilibrium"],
+        ["\\leadsto", "⇝", "amssymb"], ["\\twoheadrightarrow", "↠", "amssymb", "surjective"],
+        ["\\rightarrowtail", "↣", "amssymb", "injective"], ["\\rightrightarrows", "⇉", "amssymb"],
+        ["\\leftleftarrows", "⇇", "amssymb"], ["\\rightleftarrows", "⇄", "amssymb"], ["\\curvearrowright", "↷", "amssymb"],
+        ["\\curvearrowleft", "↶", "amssymb"], ["\\circlearrowright", "↻", "amssymb"], ["\\circlearrowleft", "↺", "amssymb"],
+        ["\\nrightarrow", "↛", "amssymb"], ["\\nleftarrow", "↚", "amssymb"], ["\\Rrightarrow", "⇛", "amssymb"]
+      ]
+    },
+    {
+      "name": "Sets and logic",
+      "mode": "math",
+      "symbols": [
+        ["\\in", "∈", "", "element member"], ["\\notin", "∉", "", "not element"], ["\\ni", "∋", "", "contains"],
+        ["\\subset", "⊂"], ["\\supset", "⊃"], ["\\subseteq", "⊆"], ["\\supseteq", "⊇"],
+        ["\\subsetneq", "⊊", "amssymb"], ["\\supsetneq", "⊋", "amssymb"], ["\\nsubseteq", "⊈", "amssymb"],
+        ["\\sqsubset", "⊏"], ["\\sqsupset", "⊐"], ["\\sqsubseteq", "⊑"], ["\\sqsupseteq", "⊒"],
+        ["\\emptyset", "∅", "", "empty set null"], ["\\varnothing", "∅", "amssymb", "empty set null"],
+        ["\\forall", "∀", "", "for all"], ["\\exists", "∃", "", "there exists"], ["\\nexists", "∄", "amssymb"],
+        ["\\neg", "¬", "", "not lnot"], ["\\land", "∧", "", "and wedge"], ["\\lor", "∨", "", "or vee"],
+        ["\\top", "⊤", "", "true"], ["\\bot", "⊥", "", "false"], ["\\mathbb{N}", "ℕ", "amssymb", "natural numbers"],
+        ["\\mathbb{Z}", "ℤ", "amssymb", "integers"], ["\\mathbb{Q}", "ℚ", "amssymb", "rationals"],
+        ["\\mathbb{R}", "ℝ", "amssymb", "reals"], ["\\mathbb{C}", "ℂ", "amssymb", "complex"],
+        ["\\mathbb{P}", "ℙ", "amssymb", "probability primes"], ["\\mathbb{E}", "𝔼", "amssymb", "expectation"]
+      ]
+    },
+    {
+      "name": "Calculus and big operators",
+      "mode": "math",
+      "symbols": [
+        ["\\sum", "∑", "", "summation"], ["\\prod", "∏", "", "product"], ["\\coprod", "∐"],
+        ["\\int", "∫", "", "integral"], ["\\iint", "∬", "amsmath", "double integral"], ["\\iiint", "∭", "amsmath"],
+        ["\\oint", "∮", "", "contour integral"], ["\\partial", "∂", "", "derivative"], ["\\nabla", "∇", "", "gradient del"],
+        ["\\infty", "∞", "", "infinity"], ["\\lim", "lim", "", "limit"], ["\\sup", "sup", "", "supremum"],
+        ["\\inf", "inf", "", "infimum"], ["\\max", "max"], ["\\min", "min"], ["\\bigcup", "⋃"], ["\\bigcap", "⋂"],
+        ["\\bigoplus", "⨁"], ["\\bigotimes", "⨂"], ["\\bigvee", "⋁"], ["\\bigwedge", "⋀"], ["\\bigsqcup", "⨆"],
+        ["\\ell", "ℓ", "", "script l"], ["\\hbar", "ℏ", "", "planck"], ["\\Re", "ℜ", "", "real part"],
+        ["\\Im", "ℑ", "", "imaginary part"], ["\\aleph", "ℵ", "", "cardinality"], ["\\wp", "℘", "", "weierstrass"],
+        ["\\prime", "′"], ["\\angle", "∠"], ["\\surd", "√"], ["\\sqrt{}", "√", "", "square root"],
+        ["\\frac{}{}", "a⁄b", "", "fraction"], ["\\binom{}{}", "(n k)", "amsmath", "binomial choose"],
+        ["\\mathcal{L}", "ℒ", "", "calligraphic laplace"], ["\\mathcal{O}", "𝒪", "", "big o complexity"]
+      ]
+    },
+    {
+      "name": "Delimiters and dots",
+      "mode": "math",
+      "symbols": [
+        ["\\langle", "⟨", "", "angle bracket"], ["\\rangle", "⟩"], ["\\lfloor", "⌊", "", "floor"], ["\\rfloor", "⌋"],
+        ["\\lceil", "⌈", "", "ceiling"], ["\\rceil", "⌉"], ["\\lbrace", "{"], ["\\rbrace", "}"], ["\\vert", "|"],
+        ["\\Vert", "‖", "", "norm"], ["\\lvert", "|", "amsmath", "absolute value"], ["\\rvert", "|", "amsmath"],
+        ["\\lVert", "‖", "amsmath", "norm"], ["\\rVert", "‖", "amsmath"], ["\\ldots", "…", "", "dots ellipsis"],
+        ["\\cdots", "⋯", "", "centered dots"], ["\\vdots", "⋮", "", "vertical dots"], ["\\ddots", "⋱", "", "diagonal dots"],
+        ["\\dots", "…", "", "ellipsis"], ["\\ulcorner", "⌜", "amssymb"], ["\\urcorner", "⌝", "amssymb"],
+        ["\\llcorner", "⌞", "amssymb"], ["\\lrcorner", "⌟", "amssymb"]
+      ]
+    },
+    {
+      "name": "Miscellaneous math",
+      "mode": "math",
+      "symbols": [
+        ["\\square", "□", "amssymb", "box qed"], ["\\blacksquare", "■", "amssymb", "qed"], ["\\triangle", "△"],
+        ["\\blacktriangle", "▲", "amssymb"], ["\\blacktriangledown", "▼", "amssymb"], ["\\lozenge", "◊", "amssymb"],
+        ["\\blacklozenge", "⧫", "amssymb"], ["\\diamondsuit", "♢"], ["\\heartsuit", "♡"], ["\\clubsuit", "♣"],
+        ["\\spadesuit", "♠"], ["\\flat", "♭"], ["\\natural", "♮"], ["\\sharp", "♯"], ["\\checkmark", "✓", "amssymb", "tick"],
+        ["\\maltese", "✠", "amssymb"], ["\\complement", "∁", "amssymb"], ["\\backprime", "‵", "amssymb"],
+        ["\\hslash", "ℏ", "amssymb"], ["\\Finv", "Ⅎ", "amssymb"], ["\\Game", "⅁", "amssymb"], ["\\mho", "℧", "amssymb"],
+        ["\\imath", "ı", "", "dotless i"], ["\\jmath", "ȷ", "", "dotless j"], ["\\digamma", "ϝ", "amssymb"],
+        ["\\varkappa", "ϰ", "amssymb"], ["\\beth", "ℶ", "amssymb"], ["\\gimel", "ℷ", "amssymb"], ["\\daleth", "ℸ", "amssymb"],
+        ["\\eth", "ð", "amssymb"], ["\\measuredangle", "∡", "amssymb"], ["\\sphericalangle", "∢", "amssymb"]
+      ]
+    },
+    {
+      "name": "Text and punctuation",
+      "mode": "text",
+      "symbols": [
+        ["\\S", "§", "", "section sign"], ["\\P", "¶", "", "paragraph pilcrow"], ["\\dag", "†", "", "dagger footnote"],
+        ["\\ddag", "‡", "", "double dagger"], ["\\copyright", "©", "", "copyright"], ["\\pounds", "£", "", "pound sterling"],
+        ["\\textregistered", "®", "", "registered"], ["\\texttrademark", "™", "", "trademark"],
+        ["\\textbullet", "•", "", "bullet"], ["\\textdegree", "°", "textcomp", "degree"], ["\\textmu", "µ", "textcomp", "micro"],
+        ["\\texteuro", "€", "", "euro currency"], ["\\textyen", "¥", "textcomp"], ["\\textcent", "¢", "textcomp"],
+        ["\\textperthousand", "‰", "textcomp", "per mille"], ["\\textonehalf", "½", "textcomp", "half"],
+        ["\\textquotedblleft", "“"], ["\\textquotedblright", "”"], ["\\textquoteleft", "‘"], ["\\textquoteright", "’"],
+        ["\\textendash", "–", "", "en dash"], ["\\textemdash", "—", "", "em dash"], ["\\textellipsis", "…", "", "dots"],
+        ["\\ss", "ß", "", "german sharp s"], ["\\ae", "æ"], ["\\AE", "Æ"], ["\\oe", "œ"], ["\\OE", "Œ"], ["\\aa", "å"],
+        ["\\AA", "Å", "", "angstrom"], ["\\o", "ø"], ["\\O", "Ø"], ["\\l", "ł"], ["\\L", "Ł"], ["\\i", "ı"],
+        ["\\textbackslash", "\\", "", "backslash"], ["\\textasciitilde", "~", "", "tilde"], ["\\textasciicircum", "^", "", "caret"],
+        ["\\&", "&", "", "ampersand"], ["\\%", "%", "", "percent"], ["\\$", "$", "", "dollar"], ["\\#", "#", "", "hash number sign"],
+        ["\\_", "_", "", "underscore"], ["\\{", "{", "", "brace"], ["\\}", "}", "", "brace"], ["\\LaTeX", "LaTeX"], ["\\TeX", "TeX"]
+      ]
+    }
+  ]
+}

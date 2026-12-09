@@ -17,6 +17,7 @@ export async function startServer({ port, webRoot }: { port: number; webRoot?: s
     template: path.join(root, 'templates', 'article'),
     tex,
     webRoot,
+    languagetool: { defaultDir: path.join(root, 'tools', 'languagetool') },
     origins: [5173, port].flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`]),
   });
 

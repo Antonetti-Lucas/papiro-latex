@@ -78,7 +78,7 @@ export async function resolveInside(root: string, rel: unknown): Promise<Resolve
 export async function resolveUserPath(root: string, rel: unknown): Promise<Resolved> {
   const resolved = await resolveInside(root, rel);
   const segments = resolved.rel.toLowerCase().split('/');
-  if (segments[0] === '.latexapp.json' || segments[0] === '.build' || segments.includes('.git')) {
+  if (segments[0] === '.latexapp.json' || segments[0] === '.latexapp' || segments[0] === '.build' || segments.includes('.git')) {
     throw new PathError('That path is reserved by the app');
   }
   return resolved;

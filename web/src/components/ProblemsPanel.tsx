@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { api, type LogEntry, type Problem } from '../api';
 import { useStored } from '../useStored';
+import type { SpellIssue } from './CodeEditor';
 
 type Kind = 'error' | 'warning' | 'badbox' | 'overleaf';
 
@@ -13,7 +15,16 @@ interface Props {
   open: boolean;
   onToggle(): void;
   onJump(file: string, line: number | null): void;
+  /** The spelling and grammar findings of the open file; absent when the check is off. */
+  spell?: {
+    issues: SpellIssue[];
+    /** Why there is nothing to list: the checker is missing or failed. */
+    problem: string | null;
+    onJump(issue: SpellIssue): void;
+  };
 }
+
+const SPELL_LABELS = { spelling: 'Spelling', grammar: 'Grammar', style: 'Style' } as const;
 
 const LABELS: Record<Kind, string> = {
   error: 'Errors',
@@ -31,8 +42,12 @@ const TITLES: Record<Kind, string> = {
 
 const DEFAULT_SHOWN: Record<Kind, boolean> = { error: true, warning: true, badbox: false, overleaf: true };
 
-export function ProblemsPanel({ projectId, errors, entries, warnings, open, onToggle, onJump }: Props) {
+export function ProblemsPanel({ projectId, errors, entries, warnings, open, onToggle, onJump, spell }: Props) {
   const [shown, setShown] = useStored<Record<Kind, boolean>>('logFilters', DEFAULT_SHOWN);
+  const [tab, setTab] = useState<'log' | 'spell'>('log');
+  const spellCounts = { spelling: 0, grammar: 0, style: 0 };
+  for (const issue of spell?.issues ?? []) spellCounts[issue.kind]++;
+  const onSpellTab = spell !== undefined && tab === 'spell';
 
   const groups: Record<Kind, Problem[]> = {
     error: errors,
@@ -51,8 +66,40 @@ export function ProblemsPanel({ projectId, errors, entries, warnings, open, onTo
         {groups.warning.length > 0 && <span className="warning-count">Warnings ({groups.warning.length})</span>}
         {groups.badbox.length > 0 && <span className="muted">Bad boxes ({groups.badbox.length})</span>}
         {warnings.length > 0 && <span className="warning-count">Overleaf ({warnings.length})</span>}
+        {spell && spellCounts.spelling > 0 && <span className="spell-count spelling">Spelling ({spellCounts.spelling})</span>}
+        {spell && spellCounts.grammar > 0 && <span className="spell-count grammar">Grammar ({spellCounts.grammar})</span>}
       </button>
-      {open && (
+      {open && spell && (
+        <div className="problems-tabs" role="tablist">
+          <button role="tab" aria-selected={!onSpellTab} onClick={() => setTab('log')}>Log</button>
+          <button role="tab" aria-selected={onSpellTab} onClick={() => setTab('spell')}>
+            Spelling and grammar ({spell.issues.length})
+          </button>
+        </div>
+      )}
+      {open && onSpellTab && (
+        <>
+          <div className="log-filters">
+            {(Object.keys(SPELL_LABELS) as (keyof typeof SPELL_LABELS)[]).map((kind) => (
+              <span key={kind} className={`spell-count ${kind}`}>{SPELL_LABELS[kind]} ({spellCounts[kind]})</span>
+            ))}
+          </div>
+          <ul>
+            {spell.issues.map((issue) => (
+              <li key={`${issue.from}-${issue.ruleId}`} className={`spell-item ${issue.kind}`}>
+                <button onClick={() => spell.onJump(issue)}>
+                  <span className="location">line {issue.line}</span>
+                  <span className="message"><strong>{issue.word}</strong> {issue.shortMessage || issue.message}</span>
+                </button>
+              </li>
+            ))}
+            {spell.issues.length === 0 && (
+              <li className="muted">{spell.problem ?? 'No spelling or grammar problems in this file.'}</li>
+            )}
+          </ul>
+        </>
+      )}
+      {open && !onSpellTab && (
         <>
           <div className="log-filters" role="group" aria-label="Show">
             {KINDS.map((kind) => (

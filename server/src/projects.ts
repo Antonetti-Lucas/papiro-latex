@@ -11,7 +11,15 @@ export interface ProjectConfig {
   texliveVersion: string;
   /** null = the user has not been asked yet. */
   trusted: boolean | null;
+  /** Spelling and grammar check on or off. */
+  spellcheck: boolean;
+  /** A LanguageTool code, or "auto" to take it from babel or polyglossia. */
+  language: string;
+  /** LanguageTool rule ids this project never wants to see. */
+  ignoredRules: string[];
 }
+
+const LANGUAGE_CODE = /^(auto|[a-z]{2,3}(-[A-Za-z0-9]{2,4})?)$/;
 
 export interface TreeNode {
   name: string;
@@ -74,9 +82,12 @@ export async function createProject(
     mainDocument: settings.mainDocument ?? 'main.tex',
     texliveVersion: texYear,
     trusted: true,
+    ...SPELL_DEFAULTS,
   });
   return id;
 }
+
+const SPELL_DEFAULTS = { spellcheck: false, language: 'auto', ignoredRules: [] as string[] };
 
 export async function fileTree(dir: string, prefix = '', depth = 0): Promise<TreeNode[]> {
   if (depth > 12) return [];
@@ -130,6 +141,11 @@ export async function readConfig(dir: string, texYear: string): Promise<ProjectC
     mainDocument: typeof stored.mainDocument === 'string' ? stored.mainDocument : await detectMainDocument(dir),
     texliveVersion: typeof stored.texliveVersion === 'string' ? stored.texliveVersion : texYear,
     trusted: typeof stored.trusted === 'boolean' ? stored.trusted : null,
+    spellcheck: stored.spellcheck === true,
+    language: typeof stored.language === 'string' && LANGUAGE_CODE.test(stored.language) ? stored.language : 'auto',
+    ignoredRules: Array.isArray(stored.ignoredRules)
+      ? stored.ignoredRules.filter((r): r is string => typeof r === 'string')
+      : [],
   };
 }
 
@@ -155,6 +171,18 @@ export async function updateConfig(dir: string, patch: Record<string, unknown>, 
     config.texliveVersion = String(patch.texliveVersion);
   }
   if (patch.trusted !== undefined) config.trusted = patch.trusted === true;
+  if (patch.spellcheck !== undefined) config.spellcheck = patch.spellcheck === true;
+  if (patch.language !== undefined) {
+    if (typeof patch.language !== 'string' || !LANGUAGE_CODE.test(patch.language)) throw new HttpError(400, 'Invalid language');
+    config.language = patch.language;
+  }
+  if (patch.ignoredRules !== undefined) {
+    const rules = patch.ignoredRules;
+    if (!Array.isArray(rules) || rules.some((r) => typeof r !== 'string' || !/^[A-Za-z0-9_.:-]{1,120}$/.test(r))) {
+      throw new HttpError(400, 'Invalid rule list');
+    }
+    config.ignoredRules = [...new Set(rules as string[])].sort();
+  }
   await writeConfig(dir, config);
   return config;
 }

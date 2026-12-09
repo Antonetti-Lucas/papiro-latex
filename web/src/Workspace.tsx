@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
 import { api, ApiError, flattenFiles, type Problem, type ProjectConfig, type ProjectInfo, type TreeNode } from './api';
 import type { Theme } from './App';
-import { CodeEditor, type EditorHandle, type Marker } from './components/CodeEditor';
+import { CodeEditor, type EditorHandle, type Marker, type SpellIssue, type SpellOutcome } from './components/CodeEditor';
 import { useDialog } from './components/Dialog';
+import { DictionaryDialog } from './components/DictionaryDialog';
 import { EditorToolbar } from './components/EditorToolbar';
 import { ExportDialog } from './components/ExportDialog';
 import { HistoryPanel } from './components/HistoryPanel';
@@ -13,6 +14,7 @@ import { Sidebar } from './components/Sidebar';
 import { TopBar, type Settings } from './components/TopBar';
 import { useProjectEvents } from './useCompile';
 import { useProjectIndex } from './useProjectIndex';
+import { useSpellStatus } from './useSpellStatus';
 import { useStored } from './useStored';
 
 /** Extra quiet time after an autosave before auto-compiling. */
@@ -40,6 +42,10 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
   const [history, setHistory] = useState<{ file: string | null } | null>(null);
   /** Open export dialog; `snapshot` exports that version instead of the current files. */
   const [exporting, setExporting] = useState<{ snapshot?: { commit: string; when: string } } | null>(null);
+  /** Spelling and grammar: bumped to check the open file again; findings of the open file. */
+  const [spellVersion, setSpellVersion] = useState(0);
+  const [spellOutcome, setSpellOutcome] = useState<SpellOutcome | null>(null);
+  const [dictionaryOpen, setDictionaryOpen] = useState(false);
   const editor = useRef<EditorHandle>(null);
   const pdf = useRef<PdfHandle>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -50,6 +56,8 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
   const [ask, dialog] = useDialog();
   const { state: compileState, fail, historyVersion } = useProjectEvents(projectId, settings.historyIdleMinutes || 20);
   const index = useProjectIndex(projectId);
+  const spellOn = project?.config.spellcheck === true;
+  const { status: spellStatus, refresh: refreshSpell } = useSpellStatus(spellOn);
   const files = useMemo(() => flattenFiles(tree), [tree]);
   const mainDocument = project?.config.mainDocument ?? 'main.tex';
 
@@ -193,7 +201,49 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
   const configure = async (patch: Partial<ProjectConfig>) => {
     await run(() => api.configure(projectId, patch));
     if (patch.compiler || patch.mainDocument) void compile();
+    if (patch.language) setSpellVersion((v) => v + 1);
   };
+
+  const toggleSpell = async () => {
+    const on = !spellOn;
+    try {
+      const config = await api.configure(projectId, { spellcheck: on });
+      setProject((current) => current && { ...current, config });
+      setSpellOutcome(null);
+      // Off stops the Java process; on starts it now instead of with the first check.
+      if (on) void api.spellStart().then(refreshSpell);
+      else await api.spellStop();
+    } catch (error) {
+      showNotice((error as Error).message);
+    }
+    void refreshSpell();
+  };
+
+  const ignoreSpellRule = async (ruleId: string) => {
+    try {
+      const rules = [...new Set([...(project?.config.ignoredRules ?? []), ruleId])];
+      const config = await api.configure(projectId, { ignoredRules: rules });
+      setProject((current) => current && { ...current, config });
+    } catch (error) {
+      showNotice((error as Error).message);
+    }
+    setSpellVersion((v) => v + 1);
+  };
+
+  const addSpellWord = async (word: string, scope: 'project' | 'global') => {
+    try {
+      await api.addSpellWord(projectId, word, scope);
+    } catch (error) {
+      showNotice((error as Error).message);
+    }
+    setSpellVersion((v) => v + 1);
+  };
+
+  const spellIssues: SpellIssue[] = spellOutcome?.file === active ? spellOutcome.issues : [];
+  const spellProblem =
+    spellOutcome?.file === active && spellOutcome.status !== 'ok'
+      ? (spellOutcome.message ?? spellStatus?.message ?? 'LanguageTool is not available.')
+      : null;
 
   const restore = async <T,>(action: () => Promise<T>) => {
     clearTimeout(autoTimer.current);
@@ -287,8 +337,15 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
         historyOpen={history !== null}
         onToggleHistory={() => setHistory((open) => (open ? null : { file: null }))}
         onExport={() => setExporting({})}
+        spellStatus={spellStatus}
+        onSpellChanged={() => setSpellVersion((v) => v + 1)}
+        onToggleSpell={() => void toggleSpell()}
+        onEditDictionary={() => setDictionaryOpen(true)}
       />
       {!project.texAvailable && <div className="banner">latexmk was not found. Install TeX Live and restart the server.</div>}
+      {spellOn && spellStatus?.state === 'error' && (
+        <div className="banner" role="status">Spelling and grammar check: {spellStatus.message}</div>
+      )}
       {notice && <div className="banner" role="status">{notice}</div>}
       <div className="workspace-body">
         {sidebar && (
@@ -315,6 +372,7 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
                   mainDocument={mainDocument}
                   onSyncToPdf={syncToPdf}
                   onUpload={(chosen) => void upload('', chosen)}
+                  spell={{ enabled: spellOn, status: spellStatus, onToggle: () => void toggleSpell() }}
                 />
               )}
               <CodeEditor
@@ -332,6 +390,11 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
                   if (settingsRef.current.autoCompile) autoTimer.current = window.setTimeout(compile, AUTO_COMPILE_MS);
                 }}
                 onSaveError={setSaveError}
+                spellEnabled={spellOn}
+                spellVersion={spellVersion}
+                onSpellOutcome={setSpellOutcome}
+                onSpellIgnoreRule={(rule) => void ignoreSpellRule(rule)}
+                onSpellAddWord={(word, scope) => void addSpellWord(word, scope)}
               />
               <ProblemsPanel
                 projectId={projectId}
@@ -341,6 +404,11 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
                 open={problemsOpen}
                 onToggle={() => setProblemsOpen((open) => !open)}
                 onJump={jump}
+                spell={
+                  spellOn
+                    ? { issues: spellIssues, problem: spellProblem, onJump: (issue) => editor.current?.select(issue.from, issue.to) }
+                    : undefined
+                }
               />
             </div>
           </Panel>
@@ -373,6 +441,15 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
           snapshot={exporting.snapshot}
           flush={async () => editor.current?.flush()}
           onClose={() => setExporting(null)}
+        />
+      )}
+      {dictionaryOpen && (
+        <DictionaryDialog
+          projectId={projectId}
+          onClose={(changed) => {
+            setDictionaryOpen(false);
+            if (changed) setSpellVersion((v) => v + 1);
+          }}
         />
       )}
       {dialog}

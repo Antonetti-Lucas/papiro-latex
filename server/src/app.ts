@@ -10,6 +10,12 @@ import { HttpError, resolveUserPath } from './paths';
 import { buildIndex } from './projectIndex';
 import { createProject, fileTree, listProjects, projectDir, readConfig, updateConfig, type ProjectConfig } from './projects';
 import { SessionManager } from './sessions';
+import { checkDocument, httpCheck, ParagraphCache } from './spell/check';
+import {
+  LanguageTool, languageToolLauncher, locateLanguageTool, SetupError, type Launch, type SpellStatus,
+} from './spell/languagetool';
+import { detectLanguage } from './spell/latexToText';
+import { readProjectDictionary, SpellSettingsStore, writeProjectDictionary } from './spell/settings';
 import { synctexEdit, synctexView } from './synctex';
 import type { TexInstall } from './tex';
 import { findTemplate, listTemplates } from './templates';
@@ -47,7 +53,17 @@ export interface AppOptions {
   /** Overrides the snapshot timings; used by tests. */
   idleMs?: number;
   closeGraceMs?: number;
+  /** The spelling and grammar check; tests replace how the server is started. */
+  languagetool?: {
+    /** Where an install is looked for when Settings gives none. */
+    defaultDir?: string;
+    prepare?: (port: number) => Promise<Launch>;
+    idleMs?: number;
+  };
 }
+
+/** The spelling check applies to these files only; never .bib, .sty or .cls. */
+const CHECKED_FILES = /\.(tex|ltx)$/i;
 
 type IdParams = { Params: { id: string } };
 type PathQuery = IdParams & { Querystring: { path?: string } };
@@ -65,7 +81,9 @@ function describeFile(bytes: Buffer) {
   }
 }
 
-export async function buildApp({ workspace, template, templatesDir, tex, origins, webRoot, idleMs, closeGraceMs }: AppOptions) {
+export async function buildApp({
+  workspace, template, templatesDir, tex, origins, webRoot, idleMs, closeGraceMs, languagetool,
+}: AppOptions) {
   const templates = templatesDir ?? path.dirname(template);
   const app = Fastify({ bodyLimit: 20 * 1024 * 1024 });
   const sockets = new Set<{ send(data: string): void }>();
@@ -82,6 +100,18 @@ export async function buildApp({ workspace, template, templatesDir, tex, origins
   });
   await history.recover();
 
+  const spellSettings = new SpellSettingsStore(path.join(workspace, '.papiro-settings.json'));
+  const spellCache = new ParagraphCache();
+  const defaultDir = languagetool?.defaultDir ?? '';
+  const lt = new LanguageTool({
+    prepare: languagetool?.prepare ?? languageToolLauncher(() => spellSettings.get(), defaultDir),
+    idleMs: languagetool?.idleMs,
+  });
+  const spellStatus = async (): Promise<SpellStatus & { installed: boolean }> => ({
+    ...lt.status(),
+    installed: languagetool?.prepare ? true : (await locateLanguageTool((await spellSettings.get()).languagetoolPath, defaultDir)) !== null,
+  });
+
   // Other web pages must not be able to drive a server that compiles TeX.
   // Host blocks DNS rebinding; Origin blocks cross-site requests and sockets.
   app.addHook('onRequest', async (request) => {
@@ -95,6 +125,8 @@ export async function buildApp({ workspace, template, templatesDir, tex, origins
   // answer, and the last snapshot must not wait on one that is frozen.
   app.addHook('preClose', () => history.shutdown());
   app.addHook('onClose', () => compiler.stopAll());
+  // Java must not outlive the app.
+  app.addHook('onClose', () => lt.stop());
 
   await app.register(multipart, { limits: { fileSize: 100 * 1024 * 1024 } });
   await app.register(websocket);
@@ -374,6 +406,100 @@ export async function buildApp({ workspace, template, templatesDir, tex, origins
 
   app.delete<SlugParams>('/api/projects/:id/labels/:slug', async (request) => {
     await changeLabels(request.params.id, (repo) => repo.deleteLabel(request.params.slug));
+    return { ok: true };
+  });
+
+
+  // Spelling and grammar. LanguageTool starts with the first check and stops when idle or on exit.
+  app.get('/api/spell/status', spellStatus);
+
+  app.post('/api/spell/start', async () => {
+    await lt.ensure().catch(() => {});
+    return spellStatus();
+  });
+
+  app.post('/api/spell/stop', async () => {
+    await lt.stop();
+    return spellStatus();
+  });
+
+  app.get('/api/spell/settings', () => spellSettings.get());
+
+  app.put<{ Body: Record<string, unknown> }>('/api/spell/settings', async (request) => {
+    const before = await spellSettings.get();
+    const after = await spellSettings.update(request.body ?? {});
+    // A different install or Java is picked up by starting again.
+    if (before.languagetoolPath !== after.languagetoolPath || before.javaPath !== after.javaPath) await lt.stop();
+    return after;
+  });
+
+  app.post<IdParams & { Body: { file?: string; text?: string } }>('/api/projects/:id/spell', async (request) => {
+    const dir = await dirOf(request.params.id);
+    const { file, text } = request.body ?? {};
+    if (typeof file !== 'string' || typeof text !== 'string') throw new HttpError(400, 'Missing file or text');
+    if (!CHECKED_FILES.test(file)) return { skipped: true, language: 'auto', matches: [] };
+    const [config, settings, mine] = await Promise.all([
+      readConfig(dir, tex.year),
+      spellSettings.get(),
+      readProjectDictionary(dir),
+    ]);
+    // A chapter has no preamble of its own; the main document's babel setting applies.
+    let language = config.language;
+    if (language === 'auto') {
+      language = detectLanguage(text) ?? 'auto';
+      if (language === 'auto' && file !== config.mainDocument) {
+        const main = await entry(request.params.id, config.mainDocument).then(({ abs }) => fs.readFile(abs, 'utf8'), () => '');
+        language = detectLanguage(main) ?? 'auto';
+      }
+    }
+    try {
+      const { matches } = await checkDocument(
+        text,
+        {
+          language,
+          picky: settings.picky,
+          style: settings.style,
+          dictionary: [...settings.dictionary, ...mine],
+          ignoredRules: config.ignoredRules,
+        },
+        httpCheck((route, body) => lt.post(route, body)),
+        spellCache,
+      );
+      return { language, matches, status: lt.status() };
+    } catch (error) {
+      // Java or LanguageTool is missing or would not start: the page shows how to set it up.
+      if (error instanceof SetupError) return { unavailable: true, language, matches: [], status: lt.status() };
+      throw error;
+    }
+  });
+
+  app.get<IdParams>('/api/projects/:id/spell/dictionary', async (request) => ({
+    project: await readProjectDictionary(await dirOf(request.params.id)),
+    global: (await spellSettings.get()).dictionary,
+  }));
+
+  app.put<IdParams & { Body: { project?: unknown; global?: unknown } }>(
+    '/api/projects/:id/spell/dictionary',
+    async (request) => {
+      const dir = await dirOf(request.params.id);
+      const { project, global } = request.body ?? {};
+      return {
+        project: project === undefined ? await readProjectDictionary(dir) : await writeProjectDictionary(dir, project),
+        global: (global === undefined ? await spellSettings.get() : await spellSettings.update({ dictionary: global })).dictionary,
+      };
+    },
+  );
+
+  app.post<IdParams & { Body: { word?: string; scope?: string } }>('/api/projects/:id/spell/dictionary/add', async (request) => {
+    const dir = await dirOf(request.params.id);
+    const { word, scope } = request.body ?? {};
+    if (typeof word !== 'string' || !word.trim()) throw new HttpError(400, 'Missing word');
+    if (scope === 'global') {
+      const { dictionary } = await spellSettings.get();
+      await spellSettings.update({ dictionary: [...dictionary, word] });
+    } else {
+      await writeProjectDictionary(dir, [...(await readProjectDictionary(dir)), word]);
+    }
     return { ok: true };
   });
 

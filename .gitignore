@@ -8,3 +8,6 @@ web/public/pdfjs/
 *.tsbuildinfo
 # Local planning notes
 PLAN.md
+
+# LanguageTool (see scripts/setup-languagetool.mjs)
+tools/

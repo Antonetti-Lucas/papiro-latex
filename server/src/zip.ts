@@ -159,6 +159,9 @@ export async function importProject(workspace: string, name: unknown, bytes: Buf
       texliveVersion: texYear,
       // Downloaded code: the user is asked before it may run programs.
       trusted: null,
+      spellcheck: false,
+      language: 'auto',
+      ignoredRules: [],
     });
     return { id, ...result };
   } catch (error) {

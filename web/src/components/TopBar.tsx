@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
-import type { Compiler, ProjectConfig, ProjectInfo } from '../api';
+import type { Compiler, ProjectConfig, ProjectInfo, SpellStatus } from '../api';
 import type { Theme } from '../App';
 import type { CompileState } from '../useCompile';
+import { SpellSettingsSection } from './SpellSettings';
 
 export interface Settings {
   autoCompile: boolean;
@@ -29,6 +30,11 @@ interface Props {
   historyOpen: boolean;
   onToggleHistory(): void;
   onExport(): void;
+  spellStatus: SpellStatus | null;
+  /** Spelling settings that apply to every project were saved. */
+  onSpellChanged(): void;
+  onToggleSpell(): void;
+  onEditDictionary(): void;
 }
 
 export const ENGINES: Record<Compiler, string> = {
@@ -162,6 +168,15 @@ export function TopBar(props: Props) {
             />
             Trusted (shell escape and latexmkrc)
           </label>
+          <SpellSettingsSection
+            config={config}
+            status={props.spellStatus}
+            enabled={config.spellcheck === true}
+            onToggle={props.onToggleSpell}
+            onLanguage={(language) => props.onConfigure({ language })}
+            onChanged={props.onSpellChanged}
+            onEditDictionary={props.onEditDictionary}
+          />
         </div>
       </details>
     </header>

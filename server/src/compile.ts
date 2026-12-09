@@ -38,7 +38,7 @@ export type CompileEvent =
   | { type: 'compile:start'; projectId: string; compileId: number }
   | ({ type: 'compile:done'; projectId: string } & CompileResult);
 
-export function latexmkArgs(dir: string, config: ProjectConfig, options: CompileOptions): string[] {
+export function latexmkArgs(dir: string, config: Pick<ProjectConfig, 'compiler' | 'mainDocument' | 'texliveVersion' | 'trusted'>, options: CompileOptions): string[] {
   const outDir = path.join(dir, '.build');
   const trusted = config.trusted === true;
   return [

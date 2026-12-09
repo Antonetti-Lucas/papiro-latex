@@ -1,14 +1,15 @@
 import { autocompletion } from '@codemirror/autocomplete';
 import { StreamLanguage } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
-import { lintGutter, setDiagnostics } from '@codemirror/lint';
+import { forEachDiagnostic, lintGutter, setDiagnostics, type Action, type Diagnostic } from '@codemirror/lint';
 import { EditorSelection, EditorState, Prec, type Text } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
-import { api, type FileContent, type Severity } from '../api';
+import { api, type FileContent, type Severity, type SpellMatch, type SpellResult } from '../api';
 import { isInMath } from '../latexText';
 import { latexCompletion, type CompletionData } from '../latexCompletion';
+import { isSpellDiagnostic, replacementActions, SPELL_FILES, spellDiagnostic } from '../spell';
 
 export interface EditorHandle {
   /** Writes every unsaved change; rejects if a write fails. */
@@ -22,6 +23,8 @@ export interface EditorHandle {
   reload(): void;
   /** The cursor in the open file, with a 1-based line and 0-based column; null when no text file is open. */
   cursor(): { file: string; line: number; column: number } | null;
+  /** Selects a range of the open file and scrolls to it. */
+  select(from: number, to: number): void;
   /** Puts `before` and `after` around the selection (or the cursor). */
   wrap(before: string, after: string): void;
   /** Replaces the selection with `text` and puts the cursor `cursor` characters into it (default: at the end). */
@@ -40,6 +43,14 @@ export interface Marker {
   severity: Severity;
   message: string;
 }
+
+/** A spelling or grammar finding with the line it is on. */
+export interface SpellIssue extends SpellMatch {
+  line: number;
+}
+
+/** What the open file's check came to; `unavailable` when Java or LanguageTool is missing. */
+export type SpellOutcome = { file: string; issues: SpellIssue[]; status: 'ok' | 'unavailable' | 'error'; message?: string };
 
 interface Doc {
   state: EditorState;
@@ -64,10 +75,19 @@ interface Props {
   onEdit(): void;
   onSaved(): void;
   onSaveError(message: string | null): void;
+  /** Spelling and grammar check on or off. */
+  spellEnabled: boolean;
+  /** Changes when the dictionary, the ignored rules or the settings did, so the file is checked again. */
+  spellVersion: number;
+  onSpellOutcome(outcome: SpellOutcome): void;
+  onSpellIgnoreRule(ruleId: string): void;
+  onSpellAddWord(word: string, scope: 'project' | 'global'): void;
 }
 
 const IMAGE = /\.(png|jpe?g|gif|svg)$/i;
 const AUTOSAVE_MS = 500;
+/** Quiet time after typing before the text is sent to be checked. */
+const SPELL_MS = 800;
 
 export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -84,12 +104,52 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
 
   const isDirty = (doc: Doc) => !doc.state.doc.eq(doc.saved);
 
-  /** Shows the compile messages of the open file in the margin. */
+  // Spelling and grammar: what the last check found in the open file, kept in step with typing.
+  const spellMatches = useRef<SpellMatch[]>([]);
+  /** "Ignore once" findings, by key; lasts until the page is reloaded. */
+  const ignoredOnce = useRef(new Set<string>());
+  const spellTimer = useRef<number | undefined>(undefined);
+  /** Counts edits and file switches, so an answer for older text can be told apart. */
+  const docVersion = useRef(0);
+
+  const spellIssues = (): SpellIssue[] => {
+    const text = view.current?.state.doc;
+    if (!text) return [];
+    return spellMatches.current
+      .filter((m) => !ignoredOnce.current.has(m.key) && m.to <= text.length)
+      .map((m) => ({ ...m, line: text.lineAt(m.from).number }));
+  };
+  const reportSpell = (status: SpellOutcome['status'] = 'ok', message?: string) => {
+    if (shown.current !== null) events.current.onSpellOutcome({ file: shown.current, issues: spellIssues(), status, message });
+  };
+
+  const spellHandlers = {
+    ignoreOnce(match: SpellMatch) {
+      ignoredOnce.current.add(match.key);
+      applyMarkers();
+      reportSpell();
+    },
+    ignoreRule(match: SpellMatch) {
+      spellMatches.current = spellMatches.current.filter((m) => m.ruleId !== match.ruleId);
+      applyMarkers();
+      reportSpell();
+      events.current.onSpellIgnoreRule(match.ruleId);
+    },
+    addWord(match: SpellMatch, scope: 'project' | 'global') {
+      const word = match.word.toLowerCase();
+      spellMatches.current = spellMatches.current.filter((m) => m.kind !== 'spelling' || m.word.toLowerCase() !== word);
+      applyMarkers();
+      reportSpell();
+      events.current.onSpellAddWord(match.word, scope);
+    },
+  };
+
+  /** Shows the compile messages and the spelling findings of the open file. */
   const applyMarkers = () => {
     const editor = view.current;
     if (!editor || shown.current === null) return;
     const text = editor.state.doc;
-    const diagnostics = markersRef.current
+    const diagnostics: Diagnostic[] = markersRef.current
       .filter((m) => m.line >= 1 && m.line <= text.lines)
       .map((m) => ({
         from: text.line(m.line).from,
@@ -99,7 +159,64 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
         message: m.message,
         source: m.severity === 'badbox' ? 'Box' : 'LaTeX',
       }));
+    for (const match of spellMatches.current) {
+      if (ignoredOnce.current.has(match.key) || match.to > text.length) continue;
+      diagnostics.push(spellDiagnostic(match, spellHandlers));
+    }
     editor.dispatch(setDiagnostics(editor.state, diagnostics));
+  };
+
+  const spellApplies = () => {
+    const file = shown.current;
+    return events.current.spellEnabled && file !== null && SPELL_FILES.test(file) && !view.current?.state.readOnly;
+  };
+
+  /** Sends the open file to the checker; the answer is dropped if the text moved on meanwhile. */
+  const runSpell = async () => {
+    const editor = view.current;
+    const file = shown.current;
+    if (!editor || !file || !spellApplies()) return;
+    const version = docVersion.current;
+    let result: SpellResult;
+    try {
+      result = await api.spellCheck(projectId, file, editor.state.doc.toString());
+    } catch (failure) {
+      if (shown.current === file && docVersion.current === version) reportSpell('error', (failure as Error).message);
+      return;
+    }
+    if (shown.current !== file || docVersion.current !== version || !spellApplies()) return;
+    spellMatches.current = result.unavailable || result.skipped ? [] : result.matches;
+    applyMarkers();
+    reportSpell(result.unavailable ? 'unavailable' : 'ok');
+  };
+
+  const scheduleSpell = (delay: number) => {
+    clearTimeout(spellTimer.current);
+    if (spellApplies()) spellTimer.current = window.setTimeout(() => void runSpell(), delay);
+  };
+
+  /** Moves the findings along with an edit; the next check replaces them. */
+  const followEdit = (changes: { mapPos(pos: number, assoc?: number): number }) => {
+    docVersion.current++;
+    spellMatches.current = spellMatches.current
+      .map((m) => ({ ...m, from: changes.mapPos(m.from, 1), to: changes.mapPos(m.to, -1) }))
+      .filter((m) => m.to > m.from);
+    scheduleSpell(SPELL_MS);
+  };
+
+  /** Ctrl+.: puts in the first suggestion for the finding at the cursor. */
+  const applyFirstSuggestion = (editor: EditorView) => {
+    const head = editor.state.selection.main.head;
+    const found: { action: Action; from: number; to: number }[] = [];
+    forEachDiagnostic(editor.state, (d, from, to) => {
+      if (found.length || !isSpellDiagnostic(d) || head < from || head > to) return;
+      const action = d.actions?.find((a) => replacementActions.has(a));
+      if (action) found.push({ action, from, to });
+    });
+    // Applied after the walk: it changes the text the walk is going over.
+    const [chosen] = found;
+    if (chosen) chosen.action.apply(editor, chosen.from, chosen.to);
+    return chosen !== undefined;
   };
 
   /** Runs `change` on the open document unless it is read-only. */
@@ -138,9 +255,13 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
         basicSetup,
         // Replaces the default suggestions; each request reads the project's current lists.
         autocompletion({ override: [latexCompletion(() => events.current.completionData())] }),
-        lintGutter(),
+        // Spelling findings are underlined, not marked in the margin.
+        lintGutter({ markerFilter: (diagnostics) => diagnostics.filter((d) => !isSpellDiagnostic(d)) }),
         Prec.high(
-          keymap.of([{ key: 'Alt-Enter', run: () => (events.current.onSyncToPdf(), true), preventDefault: true }]),
+          keymap.of([
+            { key: 'Alt-Enter', run: () => (events.current.onSyncToPdf(), true), preventDefault: true },
+            { key: 'Mod-.', run: applyFirstSuggestion, preventDefault: true },
+          ]),
         ),
         StreamLanguage.define(stex),
         EditorView.lineWrapping,
@@ -149,6 +270,7 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
           const doc = docs.current.get(file);
           if (!doc) return;
           doc.state = update.state;
+          if (update.docChanged && file === shown.current) followEdit(update.changes);
           if (!update.docChanged || readOnly) return;
           events.current.onEdit();
           clearTimeout(doc.timer);
@@ -191,6 +313,16 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
       const head = editor.state.selection.main.head;
       const at = editor.state.doc.lineAt(head);
       return { file: shown.current, line: at.number, column: head - at.from };
+    },
+    select(from, to) {
+      const editor = view.current;
+      if (!editor) return;
+      const end = editor.state.doc.length;
+      editor.dispatch({
+        selection: { anchor: Math.min(from, end), head: Math.min(to, end) },
+        effects: EditorView.scrollIntoView(Math.min(from, end), { y: 'center' }),
+      });
+      editor.focus();
     },
     wrap(before, after) {
       edit((editor) =>
@@ -294,6 +426,7 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
     document.addEventListener('visibilitychange', flushAll);
     return () => {
       flushAll();
+      clearTimeout(spellTimer.current);
       window.removeEventListener('beforeunload', warn);
       document.removeEventListener('visibilitychange', flushAll);
       view.current?.destroy();
@@ -305,6 +438,9 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
     const previous = shown.current ? docs.current.get(shown.current) : undefined;
     if (previous && isDirty(previous)) void save(shown.current!, previous).catch(() => {});
     shown.current = null;
+    clearTimeout(spellTimer.current);
+    spellMatches.current = [];
+    docVersion.current++;
     setError(null);
     setKind('loading');
     if (!path || IMAGE.test(path)) return;
@@ -329,6 +465,7 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
       shown.current = path;
       applyMarkers();
       jumpIfRequested();
+      scheduleSpell(0);
     })().catch((failure) => !stale && setError((failure as Error).message));
 
     return () => {
@@ -341,6 +478,19 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
   }, [line]);
 
   useEffect(applyMarkers, [markers, path, kind]);
+
+  // Switching the check on, or changing what it should know, checks the open file again.
+  useEffect(() => {
+    if (shown.current === null) return;
+    if (callbacks.spellEnabled) scheduleSpell(0);
+    else {
+      clearTimeout(spellTimer.current);
+      docVersion.current++;
+      spellMatches.current = [];
+      applyMarkers();
+      reportSpell();
+    }
+  }, [callbacks.spellEnabled, callbacks.spellVersion]);
 
   const image = path && IMAGE.test(path);
   const editable = !image && (kind === 'text' || kind === 'not-utf8');

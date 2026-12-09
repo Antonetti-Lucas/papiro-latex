@@ -1,0 +1,21 @@
+/** Languages offered for a project: LanguageTool code and name. "auto" follows babel or polyglossia. */
+export const SPELL_LANGUAGES: [code: string, name: string][] = [
+  ['auto', 'Automatic (babel / polyglossia)'],
+  ['en-US', 'English (US)'],
+  ['en-GB', 'English (UK)'],
+  ['pt-BR', 'Portuguese (Brazil)'],
+  ['pt-PT', 'Portuguese (Portugal)'],
+  ['es', 'Spanish'],
+  ['fr', 'French'],
+  ['de-DE', 'German'],
+  ['it', 'Italian'],
+  ['nl', 'Dutch'],
+  ['ca', 'Catalan'],
+  ['pl-PL', 'Polish'],
+  ['ru-RU', 'Russian'],
+  ['uk-UA', 'Ukrainian'],
+  ['sv', 'Swedish'],
+  ['da', 'Danish'],
+  ['el-GR', 'Greek'],
+  ['ro-RO', 'Romanian'],
+];

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { api } from '../api';
+import { api, type SpellStatus } from '../api';
 import symbolData from '../data/symbols.json';
 import { relativeToMain } from '../latexText';
+import { describeSpell } from '../useSpellStatus';
 import type { EditorHandle } from './CodeEditor';
 
 interface Props {
@@ -12,6 +13,8 @@ interface Props {
   mainDocument: string;
   onSyncToPdf(): void;
   onUpload(files: File[]): void;
+  /** The spelling and grammar check: on or off, how the checker is doing, and the switch. */
+  spell: { enabled: boolean; status: SpellStatus | null; onToggle(): void };
 }
 
 type Menu = 'table' | 'figure' | 'symbols';
@@ -141,7 +144,7 @@ function SymbolPalette({ onPick }: { onPick(command: string, mathOnly: boolean):
   );
 }
 
-export function EditorToolbar({ projectId, editor, files, mainDocument, onSyncToPdf, onUpload }: Props) {
+export function EditorToolbar({ projectId, editor, files, mainDocument, onSyncToPdf, onUpload, spell }: Props) {
   const [open, setOpen] = useState<Menu | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -237,6 +240,15 @@ export function EditorToolbar({ projectId, editor, files, mainDocument, onSyncTo
       {menu('symbols', 'Ω', 'Symbol palette',
         <SymbolPalette onPick={(command, mathOnly) => editor.current?.insertSymbol(command, mathOnly)} />)}
       <span className="spacer" />
+      <button
+        className="spell-toggle"
+        aria-pressed={spell.enabled}
+        title={`Spelling and grammar: ${spell.enabled ? 'on' : 'off'}. ${describeSpell(spell.status)}`}
+        onClick={spell.onToggle}
+      >
+        Abc<span className="check-mark">✓</span>
+        {spell.enabled && <span className={`dot ${spell.status?.state ?? 'starting'}`} role="status" aria-label={describeSpell(spell.status)} />}
+      </button>
       <button title="Show this line in the PDF (Alt+Enter)" onClick={onSyncToPdf}>→ PDF</button>
     </div>
   );

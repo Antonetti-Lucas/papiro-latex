@@ -5,6 +5,10 @@ export interface ProjectConfig {
   mainDocument: string;
   texliveVersion: string;
   trusted: boolean | null;
+  spellcheck: boolean;
+  /** A LanguageTool code, or "auto" for what babel or polyglossia says. */
+  language: string;
+  ignoredRules: string[];
 }
 
 export interface ProjectInfo {
@@ -94,6 +98,46 @@ export interface ExportReport {
   hasPdf: boolean;
 }
 
+export type SpellKind = 'spelling' | 'grammar' | 'style';
+
+/** One finding; `from` and `to` are offsets in the file. */
+export interface SpellMatch {
+  from: number;
+  to: number;
+  message: string;
+  shortMessage?: string;
+  ruleId: string;
+  ruleDescription: string;
+  kind: SpellKind;
+  replacements: string[];
+  word: string;
+  key: string;
+}
+
+export interface SpellStatus {
+  state: 'off' | 'starting' | 'ready' | 'error';
+  problem?: 'java' | 'languagetool' | 'failed';
+  message?: string;
+  /** LanguageTool is found where Settings (or tools/languagetool) says. */
+  installed: boolean;
+}
+
+export interface SpellSettings {
+  languagetoolPath: string;
+  javaPath: string;
+  picky: boolean;
+  style: boolean;
+  dictionary: string[];
+}
+
+export interface SpellResult {
+  skipped?: boolean;
+  unavailable?: boolean;
+  language: string;
+  matches: SpellMatch[];
+  status?: Omit<SpellStatus, 'installed'>;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -158,6 +202,18 @@ export const api = {
     request<{ compileId: number }>(`${base(id)}/compile`, 'POST', options),
   stopCompile: (id: string) => request(`${base(id)}/compile`, 'DELETE'),
   compileStatus: (id: string) => request<CompileResult>(`${base(id)}/compile`),
+  spellCheck: (id: string, file: string, text: string) =>
+    request<SpellResult>(`${base(id)}/spell`, 'POST', { file, text }),
+  spellStatus: () => request<SpellStatus>('/api/spell/status'),
+  spellStart: () => request<SpellStatus>('/api/spell/start', 'POST'),
+  spellStop: () => request<SpellStatus>('/api/spell/stop', 'POST'),
+  spellSettings: () => request<SpellSettings>('/api/spell/settings'),
+  saveSpellSettings: (patch: Partial<SpellSettings>) => request<SpellSettings>('/api/spell/settings', 'PUT', patch),
+  spellDictionary: (id: string) => request<{ project: string[]; global: string[] }>(`${base(id)}/spell/dictionary`),
+  saveSpellDictionary: (id: string, lists: { project?: string[]; global?: string[] }) =>
+    request<{ project: string[]; global: string[] }>(`${base(id)}/spell/dictionary`, 'PUT', lists),
+  addSpellWord: (id: string, word: string, scope: 'project' | 'global') =>
+    request(`${base(id)}/spell/dictionary/add`, 'POST', { word, scope }),
   rawUrl: (id: string, path: string) => `${base(id)}/raw?${query({ path })}`,
   pdfUrl: (id: string, version: number) => `${base(id)}/pdf?v=${version}`,
   downloadUrl: (id: string) => `${base(id)}/pdf?download=1`,

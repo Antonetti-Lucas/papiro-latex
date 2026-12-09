@@ -396,3 +396,43 @@ dialog input { width: 100%; }
 /* Bad boxes mark the margin only. */
 .cm-lintRange-info { background-image: none !important; }
 .template-description { margin: -8px 0 12px; }
+
+/* Spelling and grammar: underlines in three colours; the hover tooltip carries the suggestions. */
+.cm-lintRange.spell-spelling, .cm-lintRange.spell-grammar, .cm-lintRange.spell-style {
+  background-image: none !important;
+  padding-bottom: 0;
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 3px;
+}
+.cm-lintRange.spell-spelling { text-decoration-color: #e5484d; }
+.cm-lintRange.spell-grammar { text-decoration-color: #3b82f6; }
+.cm-lintRange.spell-style { text-decoration-color: #8b949e; }
+.cm-diagnostic .cm-diagnosticAction.spell-suggestion { background: var(--accent); color: #fff; border-radius: 3px; }
+.cm-diagnostic .cm-diagnosticAction.spell-quick { opacity: 0.85; font-size: 90%; }
+
+.spell-toggle { display: inline-flex; align-items: center; gap: 2px; }
+.spell-toggle[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.spell-toggle .check-mark { font-size: 10px; margin-left: 1px; }
+.spell-toggle .dot { width: 7px; height: 7px; margin-left: 4px; border-radius: 50%; background: var(--muted); }
+.spell-toggle .dot.starting { background: var(--warning); }
+.spell-toggle .dot.ready { background: #fff; outline: 1px solid var(--success); }
+.spell-toggle .dot.error { background: var(--error); }
+
+.problems-tabs { display: flex; gap: 2px; padding: 2px 12px 0; }
+.problems-tabs button { padding: 0 10px; font-size: 12px; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.problems-tabs button[aria-selected='true'] { border-color: var(--accent); }
+.spell-count.spelling { color: #ff8a8f; }
+.spell-count.grammar { color: #7db0ff; }
+.spell-count.style { color: var(--muted); }
+.problems li.spell-item.spelling button { border-left-color: #e5484d; }
+.problems li.spell-item.grammar button { border-left-color: #3b82f6; }
+.problems li.spell-item.style button { border-left-color: #8b949e; }
+
+.spell-settings { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 4px; }
+.spell-settings legend { padding: 0 4px; color: var(--muted); }
+.spell-settings p { margin: 0; max-width: 260px; }
+.dictionary-dialog { width: min(520px, 92vw); }
+.dictionary-dialog label { display: flex; flex-direction: column; gap: 3px; margin: 8px 0; }
+.dictionary-dialog textarea { font-family: ui-monospace, Consolas, monospace; resize: vertical; }

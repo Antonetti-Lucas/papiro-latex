@@ -16,7 +16,8 @@
     "typecheck": "npm run typecheck -w server && npm run typecheck -w web",
     "build": "npm run build -w web",
     "desktop": "npm run build && electron desktop",
-    "shortcut": "npm run build && electron desktop/create-shortcuts.js"
+    "shortcut": "npm run build && electron desktop/create-shortcuts.js",
+    "setup:languagetool": "node scripts/setup-languagetool.mjs"
   },
   "license": "MIT"
 }

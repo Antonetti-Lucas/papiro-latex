@@ -49,7 +49,7 @@ const CONFIG = [
 
 const SETTINGS_FILE = '.latexapp.json';
 const EXCLUDE_HEADER = '# Papiro LaTeX';
-const EXCLUDED = ['.build/', SETTINGS_FILE, '_minted*/', '*.synctex.gz', 'Thumbs.db', '.DS_Store'];
+const EXCLUDED = ['.build/', '.latexapp/', SETTINGS_FILE, '_minted*/', '*.synctex.gz', 'Thumbs.db', '.DS_Store'];
 
 // Settings that cannot make git run a program.
 const HARMLESS_KEYS =
@@ -127,9 +127,13 @@ export class Repo {
 
     const exclude = path.join(gitDir, 'info', 'exclude');
     const current = await fs.readFile(exclude, 'utf8').catch(() => '');
-    if (!current.includes(EXCLUDE_HEADER)) {
+    // Also picks up entries added since the repository was made.
+    const lines = current.split(/\r?\n/);
+    const missing = EXCLUDED.filter((pattern) => !lines.includes(pattern));
+    if (!current.includes(EXCLUDE_HEADER) || missing.length) {
       await fs.mkdir(path.dirname(exclude), { recursive: true });
-      await fs.writeFile(exclude, `${current.trimEnd()}\n${[EXCLUDE_HEADER, ...EXCLUDED].join('\n')}\n`);
+      const added = current.includes(EXCLUDE_HEADER) ? missing : [EXCLUDE_HEADER, ...EXCLUDED];
+      await fs.writeFile(exclude, `${current.trimEnd()}\n${added.join('\n')}\n`);
     }
     return new Repo(dir, git(dir));
   }

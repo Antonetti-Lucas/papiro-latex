@@ -7,8 +7,12 @@ import Fastify from 'fastify';
 import { CompileManager, type CompileEvent, type CompileOptions } from './compile';
 import { directorySource, type Source } from './parity';
 import { HttpError, resolveUserPath } from './paths';
+import { parseOutline, type ReadSource } from './outline';
 import { buildIndex } from './projectIndex';
-import { createProject, fileTree, listProjects, projectDir, readConfig, updateConfig, type ProjectConfig } from './projects';
+import {
+  copyProject, createProject, fileTree, listProjects, projectDir, readConfig, renameProject, updateConfig, type ProjectConfig,
+} from './projects';
+import { buildPattern, parseOptions, planReplace, searchProject } from './search';
 import { SessionManager } from './sessions';
 import { checkDocument, httpCheck, ParagraphCache } from './spell/check';
 import {
@@ -19,6 +23,7 @@ import { readProjectDictionary, SpellSettingsStore, writeProjectDictionary } fro
 import { synctexEdit, synctexView } from './synctex';
 import type { TexInstall } from './tex';
 import { findTemplate, listTemplates } from './templates';
+import { countWords } from './wordcount';
 import { buildZip, importProject, isSource, planExport } from './zip';
 
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
@@ -212,6 +217,78 @@ export async function buildApp({
     await history.forget(request.params.id);
     await moveToTrash(dir);
     return { ok: true };
+  });
+
+  // The folder is renamed with its history inside it. The page asks for the new name.
+  app.post<IdParams & { Body: { name?: string } }>('/api/projects/:id/rename-project', async (request) => {
+    const { id } = request.params;
+    await dirOf(id);
+    await compiler.stop(id);
+    // Edits not yet in a snapshot are recorded under the old name, then the session ends.
+    await history.snapshot(id);
+    await history.forget(id);
+    return { id: await renameProject(workspace, id, request.body?.name) };
+  });
+
+  // A copy has its own history, which starts with a snapshot naming the original.
+  app.post<IdParams & { Body: { name?: string } }>('/api/projects/:id/copy', async (request, reply) => {
+    await dirOf(request.params.id);
+    const id = await copyProject(workspace, request.params.id, request.body?.name);
+    await history.copied(id, request.params.id);
+    return reply.code(201).send({ id });
+  });
+
+  /** A project's file as text, or null when it is not there or too big. */
+  const sourceReader = (dir: string): ReadSource => async (file) => {
+    try {
+      const { abs } = await resolveUserPath(dir, file);
+      const stat = await fs.stat(abs);
+      if (!stat.isFile() || stat.size > 4 * 1024 * 1024) return null;
+      return (await fs.readFile(abs)).toString('utf8');
+    } catch {
+      return null;
+    }
+  };
+
+  // Headings of the main document and of the files it includes.
+  app.get<IdParams>('/api/projects/:id/outline', async (request) => {
+    const dir = await dirOf(request.params.id);
+    const config = await readConfig(dir, tex.year);
+    return parseOutline(config.mainDocument, sourceReader(dir));
+  });
+
+  app.get<IdParams>('/api/projects/:id/wordcount', async (request) => {
+    const dir = await dirOf(request.params.id);
+    const config = await readConfig(dir, tex.year);
+    const main = await resolveUserPath(dir, config.mainDocument);
+    if (!existsSync(main.abs)) throw new HttpError(404, `The main document "${config.mainDocument}" does not exist`);
+    return countWords(tex, main.abs, main.rel, sourceReader(dir));
+  });
+
+  app.post<IdParams & { Body: Record<string, unknown> }>('/api/projects/:id/search', async (request) => {
+    const dir = await dirOf(request.params.id);
+    return searchProject(dir, parseOptions(request.body));
+  });
+
+  // Saves a snapshot first and another after, so History can undo it.
+  app.post<IdParams & { Body: Record<string, unknown> }>('/api/projects/:id/replace', async (request) => {
+    const { id } = request.params;
+    const dir = await dirOf(id);
+    const options = parseOptions(request.body);
+    const replacement = request.body?.replacement;
+    if (typeof replacement !== 'string') throw new HttpError(400, 'Missing replacement');
+    buildPattern(options);
+    const plan = await planReplace(dir, options, replacement);
+    if (plan.files.length === 0) return { total: 0, files: [] };
+    await history.touch(id);
+    await history.use(id, async (repo) => {
+      // Refuses here, before any file changes, if there is no history to fall back on.
+      await repo.saveSafety('replace', plan.files.map((file) => file.path));
+      for (const file of plan.files) await fs.writeFile(path.join(dir, file.path), file.text, 'utf8');
+      await repo.snapshot('Replace all');
+    });
+    broadcast({ type: 'history:changed', projectId: id });
+    return { total: plan.total, files: plan.files.map(({ path: file, count }) => ({ path: file, count })) };
   });
 
   // Labels and citation keys for autocomplete, read from the files on disk.

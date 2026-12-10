@@ -138,6 +138,51 @@ export interface SpellResult {
   status?: Omit<SpellStatus, 'installed'>;
 }
 
+export interface OutlineEntry {
+  kind: 'part' | 'chapter' | 'section' | 'subsection' | 'subsubsection';
+  /** 0 for \part down to 4 for \subsubsection. */
+  level: number;
+  title: string;
+  file: string;
+  line: number;
+  starred: boolean;
+}
+
+export interface SearchOptions {
+  query: string;
+  caseSensitive: boolean;
+  wholeWord: boolean;
+  regex: boolean;
+}
+
+export interface SearchMatch {
+  line: number;
+  column: number;
+  length: number;
+  preview: string;
+  previewStart: number;
+  previewLength: number;
+}
+
+export interface SearchResult {
+  files: { path: string; count: number; matches: SearchMatch[] }[];
+  total: number;
+  truncated: boolean;
+}
+
+export interface WordCount {
+  method: 'texcount' | 'builtin';
+  total: number;
+  text: number;
+  headers: number;
+  captions: number;
+  headings?: number;
+  floats?: number;
+  mathInline?: number;
+  mathDisplay?: number;
+  files: number;
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -164,6 +209,17 @@ export const api = {
   createProject: (name: string, template?: string) =>
     request<{ id: string }>('/api/projects', 'POST', { name, template }),
   deleteProject: (id: string) => request<{ ok: true }>(base(id), 'DELETE'),
+  renameProject: (id: string, name: string) => request<{ id: string }>(`${base(id)}/rename-project`, 'POST', { name }),
+  copyProject: (id: string, name: string) => request<{ id: string }>(`${base(id)}/copy`, 'POST', { name }),
+  outline: (id: string) => request<OutlineEntry[]>(`${base(id)}/outline`),
+  search: (id: string, options: SearchOptions) => request<SearchResult>(`${base(id)}/search`, 'POST', options),
+  /** Saves a snapshot, replaces in every text file, and saves another. */
+  replaceAll: (id: string, options: SearchOptions, replacement: string) =>
+    request<{ total: number; files: { path: string; count: number }[] }>(`${base(id)}/replace`, 'POST', {
+      ...options,
+      replacement,
+    }),
+  wordCount: (id: string) => request<WordCount>(`${base(id)}/wordcount`),
   templates: () => request<TemplateSummary[]>('/api/templates'),
   index: (id: string) => request<ProjectIndex>(`${base(id)}/index`),
   /** The source line behind a point on a page of the compiled PDF. */

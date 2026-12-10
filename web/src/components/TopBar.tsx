@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { Compiler, ProjectConfig, ProjectInfo, SpellStatus } from '../api';
 import type { Theme } from '../App';
+import { EDITOR_THEMES, FONT_SIZE_RANGE, LINE_HEIGHTS, normalizeAppearance } from '../editorThemes';
 import type { CompileState } from '../useCompile';
 import { SpellSettingsSection } from './SpellSettings';
 
@@ -13,6 +14,10 @@ export interface Settings {
   historyIdleMinutes: number;
   /** Show the editing toolbar above the editor (on unless set to false). */
   toolbar?: boolean;
+  /** Editor appearance, kept for every project. */
+  editorTheme?: string;
+  fontSize?: number;
+  lineHeight?: number;
 }
 
 interface Props {
@@ -30,6 +35,7 @@ interface Props {
   historyOpen: boolean;
   onToggleHistory(): void;
   onExport(): void;
+  onWordCount(): void;
   spellStatus: SpellStatus | null;
   /** Spelling settings that apply to every project were saved. */
   onSpellChanged(): void;
@@ -70,6 +76,7 @@ export function TopBar(props: Props) {
   const { project, compile, settings } = props;
   const { config, texYear } = project;
   const set = (patch: Partial<Settings>) => props.onSettings({ ...settings, ...patch });
+  const appearance = normalizeAppearance({ theme: settings.editorTheme, fontSize: settings.fontSize, lineHeight: settings.lineHeight });
   const years = Array.from({ length: Number(texYear) - 2019 }, (_, i) => String(Number(texYear) - i));
   if (!years.includes(config.texliveVersion)) years.push(config.texliveVersion);
 
@@ -107,6 +114,7 @@ export function TopBar(props: Props) {
       </select>
 
       <button aria-pressed={props.historyOpen} onClick={props.onToggleHistory}>History</button>
+      <button onClick={props.onWordCount} title="Words in the main document and what it includes">Word count</button>
       <button onClick={props.onExport} title="Download a ZIP for Overleaf">Export</button>
 
       <details className="settings">
@@ -122,6 +130,42 @@ export function TopBar(props: Props) {
             <input type="checkbox" checked={settings.toolbar !== false} onChange={(e) => set({ toolbar: e.target.checked })} />
             Editing toolbar
           </label>
+          <fieldset className="appearance">
+            <legend>Editor appearance</legend>
+            <label>
+              Theme
+              <select value={appearance.theme} onChange={(e) => set({ editorTheme: e.target.value })}>
+                <optgroup label="Light">
+                  {EDITOR_THEMES.filter((t) => !t.dark).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                </optgroup>
+                <optgroup label="Dark">
+                  {EDITOR_THEMES.filter((t) => t.dark).map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}
+                </optgroup>
+              </select>
+            </label>
+            <label>
+              Font size (px)
+              <input
+                type="number"
+                aria-label="Font size"
+                min={FONT_SIZE_RANGE.min}
+                max={FONT_SIZE_RANGE.max}
+                value={settings.fontSize ?? appearance.fontSize}
+                onChange={(e) => set({ fontSize: Number(e.target.value) || undefined })}
+                onBlur={() => set({ fontSize: appearance.fontSize })}
+              />
+            </label>
+            <label>
+              Line height
+              <select
+                aria-label="Line height"
+                value={appearance.lineHeight}
+                onChange={(e) => set({ lineHeight: Number(e.target.value) })}
+              >
+                {[...new Set([...LINE_HEIGHTS, appearance.lineHeight])].sort().map((h) => <option key={h} value={h}>{h}</option>)}
+              </select>
+            </label>
+          </fieldset>
           <label>
             <input
               type="checkbox"

@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs';
+import { existsSync, promises as fs } from 'node:fs';
 import path from 'node:path';
 import { HttpError, resolveInside, resolveUserPath, validateName } from './paths';
 
@@ -39,14 +39,46 @@ export async function projectDir(workspace: string, id: string): Promise<string>
   return abs;
 }
 
-export async function listProjects(workspace: string) {
+/**
+ * When the project's files last changed. The folder's own date is no use: opening a
+ * project creates its history and build folders, which would make every project look new.
+ */
+async function lastModified(dir: string, prefix = '', depth = 0): Promise<number> {
+  const entries = await fs.readdir(path.join(dir, prefix), { withFileTypes: true }).catch(() => []);
+  const times = await Promise.all(
+    entries
+      .filter((e) => !e.name.startsWith('.') || e.name === '.latexmkrc')
+      .map(async (e) => {
+        const rel = prefix ? `${prefix}/${e.name}` : e.name;
+        // A folder's own date moves when a file in it is removed or renamed.
+        const own = (await fs.stat(path.join(dir, rel)).catch(() => null))?.mtimeMs ?? 0;
+        if (e.isDirectory()) return depth < 12 ? Math.max(own, await lastModified(dir, rel, depth + 1)) : own;
+        return e.isFile() ? own : 0;
+      }),
+  );
+  return Math.max(0, ...times);
+}
+
+export interface ProjectSummary {
+  id: string;
+  /** Milliseconds since 1970. */
+  modifiedAt: number;
+}
+
+/** Projects, most recently changed first, as Overleaf lists them. */
+export async function listProjects(workspace: string): Promise<ProjectSummary[]> {
   const entries = await fs.readdir(workspace, { withFileTypes: true });
   const projects = await Promise.all(
     entries
       .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
-      .map(async (e) => ({ id: e.name, modifiedAt: (await fs.stat(path.join(workspace, e.name))).mtimeMs })),
+      .map(async (e) => {
+        const dir = path.join(workspace, e.name);
+        // An empty project has no files to go by.
+        const modifiedAt = (await lastModified(dir)) || (await fs.stat(dir)).mtimeMs;
+        return { id: e.name, modifiedAt };
+      }),
   );
-  return projects.sort((a, b) => a.id.localeCompare(b.id));
+  return projects.sort((a, b) => b.modifiedAt - a.modifiedAt || a.id.localeCompare(b.id));
 }
 
 /** Makes the empty folder for a new project. */
@@ -62,6 +94,58 @@ export async function newProjectDir(workspace: string, name: unknown) {
     throw error;
   }
   return { id, abs };
+}
+
+/** Folders that belong to the app, not to the project's own files: never copied. */
+function newName(name: unknown): string {
+  const id = typeof name === 'string' ? name.trim() : '';
+  validateName(id);
+  if (id.startsWith('.')) throw new HttpError(400, 'Project names cannot start with a dot');
+  return id;
+}
+
+/** Gives a project's folder a new name. Its history is inside the folder, so it goes along. */
+export async function renameProject(workspace: string, id: string, name: unknown): Promise<string> {
+  const next = newName(name);
+  const from = await projectDir(workspace, id);
+  const target = path.join(path.dirname(from), next);
+  // On Windows "Thesis" and "thesis" are one folder: that is a change of case, not a clash.
+  if (next.toLowerCase() !== id.toLowerCase() && existsSync(target)) throw new HttpError(409, 'A project with that name exists');
+  if (next === id) return id;
+  try {
+    await fs.rename(from, target);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EPERM' || code === 'EBUSY' || code === 'EACCES') {
+      throw new HttpError(409, 'The folder is in use by another program. Close it there and try again.');
+    }
+    throw error;
+  }
+  // The build holds absolute paths of the old folder, which SyncTeX would follow to nowhere.
+  await fs.rm(path.join(target, '.build'), { recursive: true, force: true });
+  return next;
+}
+
+/** Copies a project's files, settings and dictionary into a new project. It gets no history from here. */
+export async function copyProject(workspace: string, id: string, name: unknown): Promise<string> {
+  const source = await projectDir(workspace, id);
+  const { id: copy, abs } = await newProjectDir(workspace, name);
+  try {
+    await fs.cp(source, abs, {
+      recursive: true,
+      filter: async (from) => {
+        if (from === source) return true;
+        const rel = path.relative(source, from).split(path.sep);
+        if (rel.some((part) => part === '.git') || (rel.length === 1 && rel[0] === '.build')) return false;
+        // Links could lead out of the project.
+        return !(await fs.lstat(from)).isSymbolicLink();
+      },
+    });
+  } catch (error) {
+    await fs.rm(abs, { recursive: true, force: true });
+    throw error;
+  }
+  return copy;
 }
 
 /** Name of the file in each template folder that describes it; it is not copied into projects. */

@@ -59,7 +59,7 @@ export function latexmkArgs(dir: string, config: Pick<ProjectConfig, 'compiler' 
   ];
 }
 
-function compileEnv(binDir: string): NodeJS.ProcessEnv {
+export function compileEnv(binDir: string): NodeJS.ProcessEnv {
   const env = { ...process.env };
   const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') ?? 'PATH';
   env[pathKey] = `${binDir}${path.delimiter}${env[pathKey] ?? ''}`;

@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import type { TreeNode } from '../api';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type { OutlineEntry, TreeNode } from '../api';
+import { useStored } from '../useStored';
 
 interface Props {
   tree: TreeNode[];
@@ -11,6 +12,22 @@ interface Props {
   onDelete(node: TreeNode): void;
   onUpload(dir: string, files: File[]): void;
   onHistory(node: TreeNode): void;
+  onSearch(): void;
+  /** Headings of the whole project, in reading order. */
+  outline: OutlineEntry[];
+  /** Where the editor's cursor is. */
+  cursor: { file: string; line: number } | null;
+  onOutlineOpen(entry: OutlineEntry): void;
+}
+
+/** The heading the cursor is under: the last one at or above it in the open file. */
+function currentHeading(outline: OutlineEntry[], cursor: Props['cursor']): number {
+  if (!cursor) return -1;
+  let found = -1;
+  outline.forEach((entry, index) => {
+    if (entry.file === cursor.file && entry.line <= cursor.line) found = index;
+  });
+  return found;
 }
 
 export function Sidebar(props: Props) {
@@ -18,6 +35,16 @@ export function Sidebar(props: Props) {
   const input = useRef<HTMLInputElement>(null);
   const target = useRef('');
   const [menu, setMenu] = useState<{ node: TreeNode; x: number; y: number } | null>(null);
+  const [outlineOpen, setOutlineOpen] = useStored('outlineOpen', true);
+  const here = useMemo(() => currentHeading(props.outline, props.cursor), [props.outline, props.cursor]);
+  // The shallowest heading level is not indented, so a document without chapters starts at the edge.
+  const topLevel = Math.min(4, ...props.outline.map((entry) => entry.level));
+  const currentRow = useRef<HTMLLIElement>(null);
+
+  // Keeps the current heading in view as the cursor moves through the document.
+  useEffect(() => {
+    currentRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [here]);
 
   useEffect(() => {
     if (!menu) return;
@@ -87,6 +114,7 @@ export function Sidebar(props: Props) {
         <button onClick={() => props.onNew('file')}>+ File</button>
         <button onClick={() => props.onNew('dir')}>+ Folder</button>
         <button onClick={() => upload('')}>Upload</button>
+        <button onClick={props.onSearch} title="Search in all files (Ctrl+Shift+F)">Search</button>
         <input
           ref={input}
           type="file"
@@ -98,7 +126,33 @@ export function Sidebar(props: Props) {
           }}
         />
       </div>
-      <ul>{render(props.tree, 0)}</ul>
+      <ul className="sidebar-tree">{render(props.tree, 0)}</ul>
+      <section className="outline" aria-label="File outline">
+        <button className="outline-head" aria-expanded={outlineOpen} onClick={() => setOutlineOpen(!outlineOpen)}>
+          <span className="tree-icon">{outlineOpen ? '▾' : '▸'}</span>File outline
+        </button>
+        {outlineOpen && (
+          props.outline.length === 0 ? (
+            <p className="muted outline-empty">No sections yet.</p>
+          ) : (
+            <ul>
+              {props.outline.map((entry, index) => (
+                <li key={`${entry.file}:${entry.line}:${index}`} ref={index === here ? currentRow : undefined}>
+                  <button
+                    className={`outline-entry ${index === here ? 'current' : ''}`}
+                    style={{ paddingLeft: 8 + (entry.level - topLevel) * 12 }}
+                    title={`${entry.file}, line ${entry.line}`}
+                    aria-current={index === here ? 'location' : undefined}
+                    onClick={() => props.onOutlineOpen(entry)}
+                  >
+                    {entry.title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )
+        )}
+      </section>
       {menu && (
         <div className="context-menu" role="menu" style={{ left: menu.x, top: menu.y }}>
           <button role="menuitem" autoFocus onClick={() => choose(props.onHistory)}>History of this file</button>

@@ -213,6 +213,12 @@ export class Repo {
     await this.commitStaged(() => 'Imported from ZIP');
   }
 
+  /** A copied project's first snapshot: its history starts here, not with the original's. */
+  async saveCopy(from: string): Promise<void> {
+    await this.run('add', '--all');
+    await this.commitStaged(() => `Copied from ${from}`);
+  }
+
   /** Puts every file back as it was in a snapshot. */
   async restoreProject(commit: string) {
     const time = await this.assertCommit(commit);
@@ -254,7 +260,7 @@ export class Repo {
    * files at risk: they are saved even if a .gitignore would skip them.
    * Returns the commit that holds the state from before the action.
    */
-  async saveSafety(action: 'restore' | 'import', targets: string[] = []): Promise<string> {
+  async saveSafety(action: 'restore' | 'import' | 'replace', targets: string[] = []): Promise<string> {
     this.assertIdle();
     const present = targets.filter((file) => existsSync(path.join(this.dir, file)));
     for (const group of chunks(present)) await this.run('--literal-pathspecs', 'add', '--force', '--', ...group);

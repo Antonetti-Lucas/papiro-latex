@@ -2,11 +2,12 @@ import { autocompletion } from '@codemirror/autocomplete';
 import { StreamLanguage } from '@codemirror/language';
 import { stex } from '@codemirror/legacy-modes/mode/stex';
 import { forEachDiagnostic, lintGutter, setDiagnostics, type Action, type Diagnostic } from '@codemirror/lint';
-import { EditorSelection, EditorState, Prec, type Text } from '@codemirror/state';
+import { Compartment, EditorSelection, EditorState, Prec, type Text } from '@codemirror/state';
 import { EditorView, keymap } from '@codemirror/view';
 import { basicSetup } from 'codemirror';
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useEffect, useImperativeHandle, useRef, useState, type CSSProperties, type Ref } from 'react';
 import { api, type FileContent, type Severity, type SpellMatch, type SpellResult } from '../api';
+import { editorTheme, type EditorAppearance } from '../editorThemes';
 import { isInMath } from '../latexText';
 import { latexCompletion, type CompletionData } from '../latexCompletion';
 import { isSpellDiagnostic, replacementActions, SPELL_FILES, spellDiagnostic } from '../spell';
@@ -25,6 +26,8 @@ export interface EditorHandle {
   cursor(): { file: string; line: number; column: number } | null;
   /** Selects a range of the open file and scrolls to it. */
   select(from: number, to: number): void;
+  /** The selected text, or "" when nothing (or nothing on one line) is selected. */
+  selectedText(): string;
   /** Puts `before` and `after` around the selection (or the cursor). */
   wrap(before: string, after: string): void;
   /** Replaces the selection with `text` and puts the cursor `cursor` characters into it (default: at the end). */
@@ -63,8 +66,11 @@ interface Doc {
 interface Props {
   projectId: string;
   path: string | null;
-  /** Line to show once the file has opened. */
-  line: { number: number } | null;
+  /** Line to show once the file has opened; with a column and length, that text is selected. */
+  line: { number: number; column?: number; length?: number } | null;
+  appearance: EditorAppearance;
+  /** The cursor moved to another line, or another file was opened. */
+  onCursor(cursor: { file: string; line: number }): void;
   /** Compile messages for the open file. */
   markers: Marker[];
   ref: Ref<EditorHandle>;
@@ -85,11 +91,13 @@ interface Props {
 }
 
 const IMAGE = /\.(png|jpe?g|gif|svg)$/i;
+/** Holds the colour theme, so that it can change without rebuilding each open file. */
+const themeSlot = new Compartment();
 const AUTOSAVE_MS = 500;
 /** Quiet time after typing before the text is sent to be checked. */
 const SPELL_MS = 800;
 
-export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }: Props) {
+export function CodeEditor({ projectId, path, line, markers, appearance, ref, ...callbacks }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const docs = useRef(new Map<string, Doc>());
@@ -101,6 +109,20 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
   const [generation, setGeneration] = useState(0);
   const markersRef = useRef(markers);
   markersRef.current = markers;
+  const themeId = useRef(appearance.theme);
+  themeId.current = appearance.theme;
+  const cursorLine = useRef<{ file: string; line: number } | null>(null);
+
+  /** Tells the page which line the cursor is on, when that is not what it was told last. */
+  const reportCursor = () => {
+    const editor = view.current;
+    if (!editor || shown.current === null) return;
+    const line = editor.state.doc.lineAt(editor.state.selection.main.head).number;
+    const last = cursorLine.current;
+    if (last?.file === shown.current && last.line === line) return;
+    cursorLine.current = { file: shown.current, line };
+    events.current.onCursor(cursorLine.current);
+  };
 
   const isDirty = (doc: Doc) => !doc.state.doc.eq(doc.saved);
 
@@ -264,6 +286,7 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
           ]),
         ),
         StreamLanguage.define(stex),
+        themeSlot.of(editorTheme(themeId.current).extension),
         EditorView.lineWrapping,
         EditorState.readOnly.of(readOnly),
         EditorView.updateListener.of((update) => {
@@ -271,6 +294,7 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
           if (!doc) return;
           doc.state = update.state;
           if (update.docChanged && file === shown.current) followEdit(update.changes);
+          if ((update.selectionSet || update.docChanged) && file === shown.current) reportCursor();
           if (!update.docChanged || readOnly) return;
           events.current.onEdit();
           clearTimeout(doc.timer);
@@ -323,6 +347,13 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
         effects: EditorView.scrollIntoView(Math.min(from, end), { y: 'center' }),
       });
       editor.focus();
+    },
+    selectedText() {
+      const editor = view.current;
+      if (!editor || shown.current === null) return '';
+      const { from, to } = editor.state.selection.main;
+      const text = editor.state.sliceDoc(from, to);
+      return text.includes('\n') ? '' : text;
     },
     wrap(before, after) {
       edit((editor) =>
@@ -403,9 +434,12 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
     if (!line || jumped.current === line || !view.current) return;
     jumped.current = line;
     const target = view.current.state.doc.line(Math.min(Math.max(line.number, 1), view.current.state.doc.lines));
+    // A search result selects what it found; anything else only moves the cursor.
+    const start = line.column === undefined ? target.from : Math.min(target.from + line.column, target.to);
+    const end = line.column === undefined ? target.from : Math.min(start + (line.length ?? 0), target.to);
     view.current.dispatch({
-      selection: { anchor: target.from },
-      effects: EditorView.scrollIntoView(target.from, { y: 'center' }),
+      selection: { anchor: start, head: end },
+      effects: EditorView.scrollIntoView(start, { y: 'center' }),
     });
     view.current.focus();
   };
@@ -463,6 +497,7 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
       }
       view.current!.setState(doc.state);
       shown.current = path;
+      reportCursor();
       applyMarkers();
       jumpIfRequested();
       scheduleSpell(0);
@@ -478,6 +513,20 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
   }, [line]);
 
   useEffect(applyMarkers, [markers, path, kind]);
+
+  // A new theme reaches the open file at once and the others when they are shown again.
+  useEffect(() => {
+    const effect = themeSlot.reconfigure(editorTheme(appearance.theme).extension);
+    for (const [file, doc] of docs.current) {
+      if (file !== shown.current) doc.state = doc.state.update({ effects: effect }).state;
+    }
+    view.current?.dispatch({ effects: effect });
+  }, [appearance.theme]);
+
+  // Sizes are measured again once the text has a new size.
+  useEffect(() => {
+    view.current?.requestMeasure();
+  }, [appearance.fontSize, appearance.lineHeight]);
 
   // Switching the check on, or changing what it should know, checks the open file again.
   useEffect(() => {
@@ -498,7 +547,12 @@ export function CodeEditor({ projectId, path, line, markers, ref, ...callbacks }
   return (
     <div className="editor">
       {kind === 'not-utf8' && <div className="banner">This file is not UTF-8, so it is read-only.</div>}
-      <div className="editor-host" ref={host} hidden={!editable} />
+      <div
+        className="editor-host"
+        ref={host}
+        hidden={!editable}
+        style={{ '--editor-font-size': `${appearance.fontSize}px`, '--editor-line-height': appearance.lineHeight } as CSSProperties}
+      />
       {image && <img className="image-preview" src={api.rawUrl(projectId, path)} alt={path} />}
       {!editable && !image && (
         <div className="placeholder">

@@ -16,8 +16,19 @@ const projectFromHash = () => {
 
 const openProject = (id: string) => (location.hash = `/p/${encodeURIComponent(id)}`);
 
+/** "Today, 14:03", "Yesterday, 09:10" or a date: how long ago a project last changed. */
+function formatModified(time: number): string {
+  const when = new Date(time);
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(new Date()) - day(when)) / 86_400_000);
+  const clock = when.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  if (days === 0) return `Today, ${clock}`;
+  if (days === 1) return `Yesterday, ${clock}`;
+  return when.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: when.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' });
+}
+
 function ProjectList({ theme }: { theme: Theme }) {
-  const [projects, setProjects] = useState<{ id: string }[] | null>(null);
+  const [projects, setProjects] = useState<{ id: string; modifiedAt: number }[] | null>(null);
   const [name, setName] = useState('');
   const [templates, setTemplates] = useState<TemplateSummary[]>([]);
   const [template, setTemplate] = useState('article');
@@ -52,6 +63,39 @@ function ProjectList({ theme }: { theme: Theme }) {
       }
     }
   };
+
+  const reload = () => api.projects().then(setProjects);
+
+  /** Asks for a name until the server takes one; a name that is already used asks again. */
+  const nameProject = async (question: string, initial: string, action: (name: string) => Promise<unknown>) => {
+    setError(null);
+    let text = question;
+    let chosen = initial;
+    for (;;) {
+      const answer = await ask.prompt(text, chosen);
+      if (!answer) return false;
+      chosen = answer;
+      try {
+        await action(chosen);
+        await reload();
+        return true;
+      } catch (failure) {
+        if (!(failure instanceof ApiError) || (failure.status !== 409 && failure.status !== 400)) {
+          setError((failure as Error).message);
+          return false;
+        }
+        text = `${failure.message}. Choose another name`;
+      }
+    }
+  };
+
+  const renameProject = (id: string) =>
+    nameProject(`Rename "${id}" to`, id, async (name) => {
+      if (name !== id) await api.renameProject(id, name);
+    });
+
+  const copyProject = (id: string) =>
+    nameProject(`Name for the copy of "${id}"`, `${id} copy`, (name) => api.copyProject(id, name));
 
   const deleteProject = async (id: string) => {
     setError(null);
@@ -112,9 +156,26 @@ function ProjectList({ theme }: { theme: Theme }) {
         )}
         {error && <p className="banner">{error}</p>}
         <ul>
-          {projects?.map(({ id }) => (
+          {projects?.map(({ id, modifiedAt }) => (
             <li key={id}>
-              <button onClick={() => openProject(id)}>{id}</button>
+              <button className="project-open" onClick={() => openProject(id)}>
+                {id}
+                <span className="muted project-date">{formatModified(modifiedAt)}</span>
+              </button>
+              <button
+                aria-label={`Rename ${id}`}
+                title="Rename project"
+                onClick={() => void renameProject(id)}
+              >
+                Rename
+              </button>
+              <button
+                aria-label={`Copy ${id}`}
+                title="Copy project, with a fresh history"
+                onClick={() => void copyProject(id)}
+              >
+                Copy
+              </button>
               <button
                 className="project-delete"
                 aria-label={`Delete ${id}`}

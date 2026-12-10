@@ -90,6 +90,8 @@ label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
   flex-direction: column;
   gap: 10px;
   width: 290px;
+  max-height: calc(100vh - 90px);
+  overflow-y: auto;
   padding: 12px;
   background: var(--bg);
   border: 1px solid var(--border);
@@ -98,6 +100,9 @@ label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 }
 .settings-panel p { margin: 0; }
 .settings-panel input[type='number'] { width: 90px; }
+.settings-panel .appearance { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+.settings-panel .appearance legend { padding: 0 4px; color: var(--muted); }
+.settings-panel .appearance label { justify-content: space-between; }
 
 .workspace-body { display: flex; flex: 1; min-height: 0; }
 .panes { flex: 1; min-width: 0; }
@@ -105,12 +110,55 @@ label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .divider:hover, .divider:active { background: var(--accent); }
 
 .sidebar {
+  display: flex;
+  flex-direction: column;
   width: 210px;
   flex: none;
-  overflow: auto;
+  overflow: hidden;
   background: var(--panel);
   border-right: 1px solid var(--border);
 }
+.sidebar-tree { flex: 1; min-height: 60px; overflow: auto; }
+.sidebar-actions { flex-wrap: wrap; }
+
+.outline { flex: none; display: flex; flex-direction: column; max-height: 45%; border-top: 1px solid var(--border); }
+.outline-head { display: flex; align-items: center; padding: 4px 6px; background: none; border: none; text-align: left; font-weight: 600; }
+.outline ul { overflow: auto; padding-bottom: 4px; }
+.outline-entry {
+  display: block;
+  width: 100%;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  padding-right: 6px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: none;
+  border: none;
+  border-radius: 0;
+}
+.outline-entry:hover { background: var(--canvas); }
+.outline-entry.current { background: var(--canvas); color: var(--accent); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+.outline-empty { margin: 0; padding: 2px 10px 8px; }
+
+.search-panel { width: 340px; }
+.search-head { display: flex; align-items: center; justify-content: space-between; padding: 6px; }
+.search-head button { padding: 2px 8px; }
+.search-form { display: flex; flex-direction: column; gap: 6px; padding: 0 6px 6px; }
+.search-form input { width: 100%; }
+.search-options { display: flex; gap: 4px; }
+.search-option { min-width: 32px; padding: 1px 6px; font-family: ui-monospace, Consolas, monospace; }
+.search-note { margin: 0; padding: 2px 8px 6px; overflow-wrap: anywhere; }
+.search-results { flex: 1; min-height: 0; overflow: auto; }
+.search-results button { background: none; border: none; border-radius: 0; text-align: left; }
+.search-file { display: flex; align-items: center; gap: 4px; width: 100%; padding: 3px 6px; font-weight: 600; }
+.search-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.search-match { display: flex; gap: 8px; width: 100%; padding: 2px 6px 2px 22px; }
+.search-match:hover, .search-file:hover { background: var(--canvas); }
+.search-line { flex: none; min-width: 2.2em; text-align: right; }
+.search-preview { min-width: 0; overflow: hidden; white-space: pre; text-overflow: ellipsis; font-family: ui-monospace, Consolas, monospace; font-size: 12px; }
+.search-preview mark { color: inherit; background: rgb(255 200 0 / 45%); border-radius: 2px; }
 .sidebar-actions { display: flex; gap: 4px; padding: 6px; }
 .sidebar-actions button { padding: 2px 6px; }
 .tree-row { display: flex; align-items: center; padding-right: 4px; }
@@ -135,7 +183,11 @@ label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .editor { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 .editor-host { flex: 1; min-height: 0; }
 .editor-host .cm-editor { height: 100%; }
-.editor-host .cm-scroller { font-family: 'Cascadia Mono', Consolas, monospace; }
+.editor-host .cm-scroller {
+  font-family: 'Cascadia Mono', Consolas, monospace;
+  font-size: var(--editor-font-size, 13px);
+  line-height: var(--editor-line-height, 1.4);
+}
 .image-preview { max-width: 100%; max-height: 100%; margin: auto; object-fit: contain; }
 
 .problems { border-top: 1px solid var(--border); background: var(--panel); }
@@ -283,13 +335,14 @@ label { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 
 .project-page { min-height: 100%; overflow: auto; }
 :root[data-theme='dark'] .project-page { background: var(--panel); }
-.project-list { max-width: 520px; margin: 0 auto; padding: 48px 16px; }
+.project-list { max-width: 680px; margin: 0 auto; padding: 48px 16px; }
 .project-list > form { display: flex; gap: 8px; margin-bottom: 16px; }
 .project-list > form input { flex: 1; }
 .project-list li { display: flex; gap: 6px; margin-bottom: 6px; }
 .project-list li button { padding: 8px 12px; text-align: left; }
-.project-list li button:first-child { flex: 1; }
-.project-list li .project-delete { flex: none; }
+.project-list li button { flex: none; }
+.project-list li .project-open { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.project-open .project-date { flex: none; font-size: 12px; }
 
 dialog {
   width: min(420px, 90vw);
@@ -300,6 +353,15 @@ dialog {
 }
 dialog input { width: 100%; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+
+.wordcount-dialog { width: min(420px, 92vw); }
+.wordcount-dialog h2 { margin: 0 0 4px; font-size: 1.15em; }
+.wordcount-dialog dl { margin: 8px 0; }
+.wordcount-dialog dl > div { display: flex; justify-content: space-between; gap: 16px; padding: 3px 0; border-bottom: 1px solid var(--border); }
+.wordcount-dialog dt { color: var(--muted); }
+.wordcount-dialog dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+.wordcount-dialog .wordcount-total dt { color: var(--text); font-weight: 600; }
+.wordcount-dialog .banner { border: 1px solid var(--border); border-radius: 4px; }
 
 .export-dialog { width: min(560px, 92vw); }
 .export-dialog h2 { margin: 0; font-size: 1.15em; }

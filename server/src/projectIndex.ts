@@ -24,7 +24,7 @@ export interface ProjectIndex {
 }
 
 /** Drops a "% comment" while keeping "\%" and the "%" after "\\". */
-function stripComment(line: string): string {
+export function stripComment(line: string): string {
   for (let i = 0; i < line.length; i++) {
     if (line[i] === '\\') i++;
     else if (line[i] === '%') return line.slice(0, i);

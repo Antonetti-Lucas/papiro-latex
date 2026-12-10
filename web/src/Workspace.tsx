@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Panel, Separator } from 'react-resizable-panels';
-import { api, ApiError, flattenFiles, type Problem, type ProjectConfig, type ProjectInfo, type TreeNode } from './api';
+import { api, ApiError, flattenFiles, type Problem, type ProjectConfig, type ProjectInfo, type SearchMatch, type TreeNode } from './api';
 import type { Theme } from './App';
 import { CodeEditor, type EditorHandle, type Marker, type SpellIssue, type SpellOutcome } from './components/CodeEditor';
 import { useDialog } from './components/Dialog';
@@ -10,9 +10,13 @@ import { ExportDialog } from './components/ExportDialog';
 import { HistoryPanel } from './components/HistoryPanel';
 import { PdfPane, type PdfHandle } from './components/PdfPane';
 import { ProblemsPanel } from './components/ProblemsPanel';
+import { SearchPanel } from './components/SearchPanel';
 import { Sidebar } from './components/Sidebar';
 import { TopBar, type Settings } from './components/TopBar';
+import { WordCountDialog } from './components/WordCountDialog';
+import { normalizeAppearance } from './editorThemes';
 import { useProjectEvents } from './useCompile';
+import { useOutline } from './useOutline';
 import { useProjectIndex } from './useProjectIndex';
 import { useSpellStatus } from './useSpellStatus';
 import { useStored } from './useStored';
@@ -26,8 +30,12 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
   const [project, setProject] = useState<ProjectInfo | null>(null);
   const [tree, setTree] = useState<TreeNode[]>([]);
   const [active, setActive] = useState<string | null>(null);
-  const [line, setLine] = useState<{ number: number } | null>(null);
+  const [line, setLine] = useState<{ number: number; column?: number; length?: number } | null>(null);
   const [sidebar, setSidebar] = useState(false);
+  /** Search across all files replaces the file list in the sidebar; `token` brings the cursor back to its box. */
+  const [search, setSearch] = useState<{ query: string; token: number } | null>(null);
+  const [cursor, setCursor] = useState<{ file: string; line: number } | null>(null);
+  const [wordCountOpen, setWordCountOpen] = useState(false);
   const [problemsOpen, setProblemsOpen] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -56,10 +64,15 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
   const [ask, dialog] = useDialog();
   const { state: compileState, fail, historyVersion } = useProjectEvents(projectId, settings.historyIdleMinutes || 20);
   const index = useProjectIndex(projectId);
+  const outline = useOutline(projectId);
   const spellOn = project?.config.spellcheck === true;
   const { status: spellStatus, refresh: refreshSpell } = useSpellStatus(spellOn);
   const files = useMemo(() => flattenFiles(tree), [tree]);
   const mainDocument = project?.config.mainDocument ?? 'main.tex';
+  const appearance = useMemo(
+    () => normalizeAppearance({ theme: settings.editorTheme, fontSize: settings.fontSize, lineHeight: settings.lineHeight }),
+    [settings.editorTheme, settings.fontSize, settings.lineHeight],
+  );
 
   const showNotice = useCallback((message: string) => {
     setNotice(message);
@@ -83,10 +96,11 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
   const refreshTree = useCallback(async () => {
     const next = await api.tree(projectId);
     setTree(next);
-    // Files came or went, so labels and citation keys may have too.
+    // Files came or went, so labels and citation keys may have too, and the headings.
     index.refresh();
+    outline.refresh();
     return next;
-  }, [projectId, index]);
+  }, [projectId, index, outline.refresh]);
 
   const opened = useRef(false);
   useEffect(() => {
@@ -118,8 +132,21 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
     clearTimeout(noticeTimer.current);
   }, []);
 
+  /** Opens search across all files, starting from what is selected in the editor. */
+  const openSearch = useCallback(() => {
+    const selected = editor.current?.selectedText() ?? '';
+    setSidebar(true);
+    setSearch((current) => ({ query: selected || current?.query || '', token: (current?.token ?? 0) + 1 }));
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f') {
+        openSearch();
+        event.preventDefault();
+        event.stopPropagation();
+        return;
+      }
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
       const key = event.key.toLowerCase();
       if (key === 's' || key === 'enter') void compile();
@@ -130,7 +157,7 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [compile]);
+  }, [compile, openSearch]);
 
   // Shows the problem list when errors first appear.
   const hadErrors = useRef(false);
@@ -263,10 +290,12 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
   };
   // (index.refresh is called by refreshTree above.)
 
-  const jump = useCallback((file: string, number: number | null) => {
+  const jump = useCallback((file: string, number: number | null, found?: { column: number; length: number }) => {
     setActive(file);
-    if (number) setLine({ number });
+    if (number) setLine({ number, ...found });
   }, []);
+
+  const openMatch = (file: string, match: SearchMatch) => jump(file, match.line, { column: match.column, length: match.length });
 
   /** Editor to PDF: scrolls to the cursor's line and flashes it. */
   const syncToPdf = useCallback(async () => {
@@ -337,6 +366,7 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
         historyOpen={history !== null}
         onToggleHistory={() => setHistory((open) => (open ? null : { file: null }))}
         onExport={() => setExporting({})}
+        onWordCount={() => setWordCountOpen(true)}
         spellStatus={spellStatus}
         onSpellChanged={() => setSpellVersion((v) => v + 1)}
         onToggleSpell={() => void toggleSpell()}
@@ -348,7 +378,19 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
       )}
       {notice && <div className="banner" role="status">{notice}</div>}
       <div className="workspace-body">
-        {sidebar && (
+        {sidebar && search && (
+          <SearchPanel
+            projectId={projectId}
+            initialQuery={search.query}
+            focusToken={search.token}
+            flush={async () => editor.current?.flush()}
+            rewrite={restore}
+            ask={ask}
+            onOpen={openMatch}
+            onClose={() => setSearch(null)}
+          />
+        )}
+        {sidebar && !search && (
           <Sidebar
             tree={tree}
             active={active}
@@ -359,6 +401,10 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
             onDelete={deleteEntry}
             onUpload={upload}
             onHistory={(node) => setHistory({ file: node.path })}
+            onSearch={openSearch}
+            outline={outline.entries}
+            cursor={cursor}
+            onOutlineOpen={(entry) => jump(entry.file, entry.line)}
           />
         )}
         <Group orientation="horizontal" className="panes">
@@ -380,12 +426,15 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
                 projectId={projectId}
                 path={active}
                 line={line}
+                appearance={appearance}
+                onCursor={setCursor}
                 markers={markers}
                 completionData={() => ({ index: index.get(), files, mainDocument })}
                 onSyncToPdf={syncToPdf}
                 onEdit={() => clearTimeout(autoTimer.current)}
                 onSaved={() => {
                   index.refresh();
+                  outline.refresh();
                   clearTimeout(autoTimer.current);
                   if (settingsRef.current.autoCompile) autoTimer.current = window.setTimeout(compile, AUTO_COMPILE_MS);
                 }}
@@ -441,6 +490,14 @@ export function Workspace({ projectId, theme }: { projectId: string; theme: Them
           snapshot={exporting.snapshot}
           flush={async () => editor.current?.flush()}
           onClose={() => setExporting(null)}
+        />
+      )}
+      {wordCountOpen && (
+        <WordCountDialog
+          projectId={projectId}
+          mainDocument={mainDocument}
+          flush={async () => editor.current?.flush()}
+          onClose={() => setWordCountOpen(false)}
         />
       )}
       {dictionaryOpen && (

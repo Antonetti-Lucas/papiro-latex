@@ -57,6 +57,11 @@ export class SessionManager {
     await this.quietly(id, this.use(id, (repo) => repo.saveImport(sources)));
   }
 
+  /** A copy starts its own history, with the project it came from named in the first snapshot. */
+  async copied(id: string, from: string): Promise<void> {
+    await this.quietly(id, this.use(id, (repo) => repo.saveCopy(from)));
+  }
+
   async open(id: string, viewer: object): Promise<void> {
     const session = this.session(id);
     session.viewers.add(viewer);

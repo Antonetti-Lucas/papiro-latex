@@ -14,6 +14,9 @@ A LaTeX editor for Windows that works offline and has no compile time limit.
 - A log panel for errors, warnings and bad boxes, with markers in the editor margin
 - Warnings for things that work on Windows but fail on Overleaf
 - File history with labels, diffs and undoable restores, kept in a git repository inside each project
+- A file outline of the whole project, search and replace across all files, and a word count (`texcount`)
+- Rename and copy projects; the project list shows the last change
+- Editor themes, font size and line height
 - Dark mode
 
 ## Requirements
@@ -49,6 +52,7 @@ inside the folder, so only copy in projects from sources you trust.
 | Ctrl+S | Save and compile |
 | Ctrl+Enter | Compile |
 | Ctrl+B | Show or hide the file list |
+| Ctrl+Shift+F | Search in all files |
 | Alt+Enter | Show the cursor's line in the PDF |
 | Click in the PDF | Jump to that line in the editor |
 

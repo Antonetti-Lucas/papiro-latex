@@ -123,6 +123,18 @@ export class SessionManager {
     );
   }
 
+  /** Drops a project that is being deleted: no snapshot may run on it afterwards. */
+  async forget(id: string): Promise<void> {
+    const session = this.sessions.get(id);
+    if (session) {
+      clearTimeout(session.idle);
+      clearTimeout(session.closing);
+      this.sessions.delete(id);
+    }
+    await (this.queues.get(id) ?? Promise.resolve()).catch(() => {});
+    this.queues.delete(id);
+  }
+
   /** Takes the snapshots a force-quit prevented last time. */
   async recover(): Promise<void> {
     const entries = await fs.readdir(this.options.workspace, { withFileTypes: true });

@@ -53,6 +53,22 @@ function ProjectList({ theme }: { theme: Theme }) {
     }
   };
 
+  const deleteProject = async (id: string) => {
+    setError(null);
+    const sure = await ask.confirm(
+      `Move "${id}" and everything in it, including its history, to the Recycle Bin?`,
+      'Delete',
+      'Cancel',
+    );
+    if (!sure) return;
+    try {
+      await api.deleteProject(id);
+      setProjects((all) => all?.filter((p) => p.id !== id) ?? null);
+    } catch (failure) {
+      setError((failure as Error).message);
+    }
+  };
+
   useEffect(() => {
     api.projects().then(setProjects).catch((failure) => setError(failure.message));
     api.templates().then(setTemplates).catch(() => {});
@@ -99,6 +115,14 @@ function ProjectList({ theme }: { theme: Theme }) {
           {projects?.map(({ id }) => (
             <li key={id}>
               <button onClick={() => openProject(id)}>{id}</button>
+              <button
+                className="project-delete"
+                aria-label={`Delete ${id}`}
+                title="Delete project"
+                onClick={() => void deleteProject(id)}
+              >
+                Delete
+              </button>
             </li>
           ))}
         </ul>

@@ -53,6 +53,8 @@ export interface AppOptions {
   /** Overrides the snapshot timings; used by tests. */
   idleMs?: number;
   closeGraceMs?: number;
+  /** Moves a folder to the Recycle Bin. The desktop app passes Electron's shell.trashItem; otherwise the `trash` package is used. */
+  trash?: (dir: string) => Promise<void>;
   /** The spelling and grammar check; tests replace how the server is started. */
   languagetool?: {
     /** Where an install is looked for when Settings gives none. */
@@ -82,8 +84,9 @@ function describeFile(bytes: Buffer) {
 }
 
 export async function buildApp({
-  workspace, template, templatesDir, tex, origins, webRoot, idleMs, closeGraceMs, languagetool,
+  workspace, template, templatesDir, tex, origins, webRoot, idleMs, closeGraceMs, languagetool, trash,
 }: AppOptions) {
+  const moveToTrash = trash ?? (async (dir: string) => (await import('trash')).default(dir));
   const templates = templatesDir ?? path.dirname(template);
   const app = Fastify({ bodyLimit: 20 * 1024 * 1024 });
   const sockets = new Set<{ send(data: string): void }>();
@@ -199,6 +202,16 @@ export async function buildApp({
     // Trusting a project can be what turns its history on.
     if (request.body?.trusted === true) await history.baseline(request.params.id);
     return config;
+  });
+
+  // The folder goes to the Recycle Bin with its history, so it can be restored from there.
+  // The page asks first.
+  app.delete<IdParams>('/api/projects/:id', async (request) => {
+    const dir = await dirOf(request.params.id);
+    await compiler.stop(request.params.id);
+    await history.forget(request.params.id);
+    await moveToTrash(dir);
+    return { ok: true };
   });
 
   // Labels and citation keys for autocomplete, read from the files on disk.

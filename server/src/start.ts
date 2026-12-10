@@ -7,7 +7,7 @@ import { detectTex } from './tex';
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
 /** Starts the API; with `webRoot` it also serves the built front end. */
-export async function startServer({ port, webRoot }: { port: number; webRoot?: string }) {
+export async function startServer({ port, webRoot, trash }: { port: number; webRoot?: string; trash?: (dir: string) => Promise<void> }) {
   const workspace = path.resolve(process.env.LATEXAPP_PROJECTS ?? path.join(root, 'projects'));
   mkdirSync(workspace, { recursive: true });
 
@@ -17,6 +17,7 @@ export async function startServer({ port, webRoot }: { port: number; webRoot?: s
     template: path.join(root, 'templates', 'article'),
     tex,
     webRoot,
+    trash,
     languagetool: { defaultDir: path.join(root, 'tools', 'languagetool') },
     origins: [5173, port].flatMap((p) => [`http://localhost:${p}`, `http://127.0.0.1:${p}`]),
   });

@@ -76,7 +76,7 @@ async function start() {
     throw new Error('The app has not been built yet. Run "npm run build" in the project folder.');
   }
   const { startServer } = await tsImport('../server/src/start.ts', import.meta.url);
-  server = await startServer({ port: PORT, webRoot });
+  server = await startServer({ port: PORT, webRoot, trash: (dir) => shell.trashItem(dir) });
   await createWindow();
 }
 

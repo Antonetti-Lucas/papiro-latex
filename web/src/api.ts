@@ -163,6 +163,7 @@ export const api = {
   projects: () => request<{ id: string; modifiedAt: number }[]>('/api/projects'),
   createProject: (name: string, template?: string) =>
     request<{ id: string }>('/api/projects', 'POST', { name, template }),
+  deleteProject: (id: string) => request<{ ok: true }>(base(id), 'DELETE'),
   templates: () => request<TemplateSummary[]>('/api/templates'),
   index: (id: string) => request<ProjectIndex>(`${base(id)}/index`),
   /** The source line behind a point on a page of the compiled PDF. */

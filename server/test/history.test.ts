@@ -166,6 +166,37 @@ describe('snapshot triggers', () => {
     expect(subjects('other')).toHaveLength(2);
   });
 
+  it('moves a deleted project to the Recycle Bin, and nothing brings it back', async () => {
+    // Stands in for the Recycle Bin: the folder is moved out of the workspace, not removed.
+    const bin = path.join(base, 'bin');
+    await fs.mkdir(bin);
+    const trashed: string[] = [];
+    const trash = async (dir: string) => {
+      trashed.push(dir);
+      await fs.rename(dir, path.join(bin, path.basename(dir)));
+    };
+    const t = await startApp({ closeGraceMs: 60_000, trash });
+    await t.create('demo');
+    await t.create('other');
+    const socket = await t.open('demo');
+    await t.write('edited, not yet in a snapshot');
+    await t.call('DELETE', '/demo');
+
+    expect(await t.call<{ id: string }[]>('GET', '')).toEqual([expect.objectContaining({ id: 'other' })]);
+    await expect(fs.stat(dirOf('demo'))).rejects.toThrow();
+    await expect(t.call('GET', '/demo')).rejects.toThrow('404');
+    await expect(t.call('DELETE', '/demo')).rejects.toThrow('404');
+    expect(trashed).toEqual([dirOf('demo')]);
+    socket.terminate();
+    await t.app.close();
+    // The shutdown snapshot must not have recreated the folder; the other project is untouched.
+    await expect(fs.stat(dirOf('demo'))).rejects.toThrow();
+    expect(subjects('other')).toHaveLength(1);
+    // What went to the bin is the project as it was, history included.
+    expect(await fs.readFile(path.join(bin, 'demo', 'main.tex'), 'utf8')).toBe('edited, not yet in a snapshot');
+    await expect(fs.stat(path.join(bin, 'demo', '.git'))).resolves.toBeTruthy();
+  });
+
   it('catches up at startup after a force quit', async () => {
     const t = await startApp({ closeGraceMs: 60_000 });
     await t.create('demo');

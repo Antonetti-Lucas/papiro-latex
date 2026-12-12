@@ -4,6 +4,10 @@
 
 A LaTeX editor for Windows that works offline and has no compile time limit.
 
+![The editor with the file list and outline on the left, the source in the middle and the compiled PDF on the right](docs/images/editor.png)
+
+## Features
+
 - Editor and PDF side by side, with a collapsible file list
 - Compiles with the same `latexmk` command Overleaf uses (pdfLaTeX, LaTeX, XeLaTeX, LuaLaTeX)
 - Autosave, auto-compile, and errors that jump to their line
@@ -18,6 +22,10 @@ A LaTeX editor for Windows that works offline and has no compile time limit.
 - Rename and copy projects; the project list shows the last change
 - Editor themes, font size and line height
 - Dark mode
+
+| Dark mode with the One Dark editor theme | File history with labels and a diff |
+|---|---|
+| ![Dark mode](docs/images/dark.png) | ![The History panel comparing two labelled versions](docs/images/history.png) |
 
 ## Requirements
 
@@ -70,6 +78,13 @@ npm test
 
 ```powershell
 npm run typecheck
+```
+
+To retake the screenshots in `docs/images`, start `npm run dev`, create a project named
+**Demo paper** with at least one labelled version, and run:
+
+```powershell
+npx electron scripts/screenshots.cjs
 ```
 
 ## License
